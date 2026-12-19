@@ -308,11 +308,69 @@
   justify-items: start;
   font-variant-numeric: tabular-nums;
 }
-.amount span {
+.amount span,
+.inquiryStatus {
   font-size: 12px;
   padding: 3px 10px;
   border-radius: 999px;
   font-weight: 650;
+}
+.inquiry {
+  border-top: 1px solid var(--line);
+}
+.inquiry summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 96px auto;
+  align-items: center;
+  gap: 12px;
+  padding-block: 15px;
+  cursor: pointer;
+  list-style: none;
+}
+.inquiry summary::-webkit-details-marker {
+  display: none;
+}
+.inquiry summary:focus-visible,
+.inquiryBody a:focus-visible {
+  outline: 3px solid var(--teal);
+  outline-offset: 2px;
+}
+.inquiryStatus {
+  justify-self: center;
+}
+.inquiry time {
+  color: var(--muted);
+  font-size: 13px;
+}
+.inquiry[open] summary svg {
+  transform: rotate(180deg);
+}
+.inquiryBody {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 14px;
+  margin-bottom: 15px;
+  background: #f6f9f8;
+}
+.inquiryBody p {
+  white-space: pre-wrap;
+  color: var(--ink);
+}
+.inquiryBody a {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 650;
+  font-size: 14px;
+  min-height: 44px;
+  color: var(--teal);
+  padding-inline: 10px;
+}
+.inquiryBody a:hover,
+.inquiry summary:hover strong {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .confirmed {
   background: #def4ec;
@@ -436,7 +494,18 @@
     text-align: right;
   }
 }
-@container (width < 480px) {
+@container (width < 600px) {
+  .inquiry summary {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 6px;
+  }
+  .inquiry time {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .inquiryBody .actions {
+    justify-content: flex-start;
+  }
   .tabs button {
     flex-direction: column;
     padding: 9px 4px;
@@ -447,6 +516,14 @@
     gap: 2px;
     margin-bottom: 15px;
   }
+}
+@container (width < 375px) {
+  .tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+}
+@container (width < 480px) {
   .fields {
     grid-template-columns: 1fr;
   }

@@ -21,9 +21,17 @@ La galería contiene imágenes ilustrativas. El esquema de `public/media/plano.s
 
 Mantenga el DWG original, los datos personales y las condiciones económicas fuera de Git y de los archivos públicos. Revise también el contenido y los metadatos de los PDF, las imágenes y los enlaces anteriores al reemplazarlos.
 
+## Presentación y consultas
+
+- `/nosotros/` describe los servicios y enlaza a `/contacto/?tema=solar` y los demás temas admitidos. Solo se usan códigos públicos en los enlaces.
+- El formulario de `/contacto/` recopila nombre, correo, tema, mensaje y autorización. La función de Supabase `recibir-consulta` comprueba la clave publicable del proyecto, el origen de producción y los campos. Utiliza la función SQL restringida `submit_contact_message`. La dirección IP no se almacena en el buzón. Los identificadores seudónimos para límites vencen a los 15 minutos y se purgan en el siguiente envío válido.
+- En **Administración → Consultas**, una cuenta administradora con segundo factor puede recargar la lista, leer un mensaje, abrir su cliente de correo para responder y marcar la consulta como atendida o pendiente. El sitio no envía correos automáticos. El buzón comercial requiere un proveedor de correo y registros de recepción independientes de Vercel y Supabase.
+- Revise el aviso de privacidad, el plazo de conservación, las solicitudes sobre datos personales y el canal de respuesta con el responsable de la empresa. Si cambia la autorización, versione el texto y el registro del consentimiento en la misma publicación.
+- Las pruebas aisladas de `tests/contact_messages.sql` verifican roles, consentimiento, límites y duplicados con datos ficticios. Requieren una base de pruebas con el buzón vacío. Nunca las ejecute en producción.
+
 ## Base de datos y autenticación
 
-El portal usa `@supabase/ssr` y cookies compartidas entre el navegador y el servidor. En Next.js 16, `proxy.ts` llama a `auth.getClaims()` y propaga las cookies renovadas a la página y a la respuesta del navegador. Todas las vistas usan la ruta raíz. Si agrega rutas con sesión, amplíe el `matcher` del proxy. Los clientes de servidor se crean para cada solicitud. La portada sigue disponible para visitantes sin sesión.
+El portal usa `@supabase/ssr` y cookies compartidas entre el navegador y el servidor. En Next.js 16, `proxy.ts` llama a `auth.getClaims()` y propaga las cookies renovadas a la página y a la respuesta del navegador. Las vistas privadas comparten la ruta raíz. El proxy cubre también las rutas públicas de la empresa. Si agrega páginas, amplíe el `matcher` del proxy para aplicar la política de seguridad de contenido. Los clientes de servidor se crean para cada solicitud. La portada sigue disponible para visitantes sin sesión.
 
 Para una instalación independiente, aplique los archivos de `supabase/migrations` en orden cronológico en una base vacía. En una sesión privada de administración de la base, cree la única fila de `public.project_terms` con `id = 1`, `initial` e `installment` en pesos enteros y `installments` con el número de cuotas acordado. El portal requiere esta configuración y nunca usa importes predeterminados. Despliegue la función `invitar-propietario` con comprobación de JWT y configure correo, plantilla, confirmación obligatoria y TOTP según [ACCESOS.md](ACCESOS.md). Desactive el registro público. La recuperación de contraseña usa PKCE y requiere el mismo navegador en que se solicitó el enlace.
 

@@ -135,7 +135,7 @@ describe('Portal de La Castellana', () => {
       within(menu)
         .getAllByRole('link')
         .map((link) => link.getAttribute('href')),
-    ).toEqual(['#inicio', '#la-castellana', '#ubicacion', '#nosotros'])
+    ).toEqual(['#inicio', '#la-castellana', '#ubicacion', '/nosotros/', '/contacto/'])
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(screen.getByRole('button', { name: 'Abrir menú', expanded: false })).toBe(
       document.activeElement,

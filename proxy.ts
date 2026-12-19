@@ -31,5 +31,5 @@ export async function proxy(request: NextRequest) {
   return response
 }
 
-// Todas las vistas del portal comparten la ruta raíz y se distinguen por el fragmento.
-export const config = { matcher: ['/'] }
+// Las páginas de la empresa reciben también la política CSP y el nonce de cada solicitud.
+export const config = { matcher: ['/', '/nosotros', '/contacto'] }

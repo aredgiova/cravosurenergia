@@ -1,11 +1,10 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import {
   ArrowDown,
   ArrowLeft,
   ArrowRight,
-  ArrowUp,
   ArrowUpRight,
   Camera,
   FileText,
@@ -13,19 +12,12 @@ import {
   Lightbulb,
   Map as MapIcon,
   MapPin,
-  Menu,
-  UserRound,
-  X,
 } from 'lucide-react'
 import { SitePlan } from './SitePlan'
 import styles from './Landing.module.css'
 
-const sections = [
-  ['inicio', 'Inicio'],
-  ['la-castellana', 'El proyecto'],
-  ['ubicacion', 'Ubicación'],
-  ['nosotros', 'Nosotros'],
-]
+import { PublicHeader, PublicFooter } from './PublicNav'
+
 const views = [
   {
     asset: 'piedemonte',
@@ -49,7 +41,7 @@ const views = [
     title: 'Cravo Sur Energía',
     copy: 'Coordinamos el diseño de la red eléctrica y el alumbrado de las vías de La Castellana.',
     cta: 'Conocer la empresa',
-    href: '#nosotros',
+    href: '/nosotros/',
   },
 ]
 function Photo({ index }: { index: number }) {
@@ -79,97 +71,15 @@ function DocumentLink({ href, label }: { href: string; label: string }) {
 type LandingProps = { onAccess: () => void; signedIn: boolean }
 
 export default function Landing({ onAccess, signedIn }: LandingProps) {
-  const [nav, setNav] = useState(false)
-  const [section, setSection] = useState('inicio')
   const [index, setIndex] = useState(0)
   const [tour, setTour] = useState(false)
   const touch = useRef<{ x: number; y: number } | null>(null)
-  const menuButton = useRef<HTMLButtonElement>(null)
   const current = views[index]
   const turn = (by: number) => setIndex((i) => (i + by + views.length) % views.length)
-  useEffect(() => {
-    function onScroll() {
-      const active = sections.filter(
-        ([id]) =>
-          (document.getElementById(id)?.getBoundingClientRect().top ?? Infinity) <=
-          window.innerHeight * 0.33,
-      )
-      setSection(
-        window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2 &&
-          window.scrollY > 0
-          ? 'nosotros'
-          : (active.at(-1)?.[0] ?? 'inicio'),
-      )
-    }
-    function escape(e: KeyboardEvent) {
-      if (e.key === 'Escape' && nav) {
-        setNav(false)
-        menuButton.current?.focus()
-      }
-    }
-    onScroll()
-    document.addEventListener('keydown', escape)
-    window.addEventListener('scroll', onScroll, { passive: true })
-    return () => {
-      document.removeEventListener('keydown', escape)
-      window.removeEventListener('scroll', onScroll)
-    }
-  }, [nav])
-
   return (
     <div className={styles.site} id="inicio">
-      <header className={styles.header}>
-        <div className={styles.bar}>
-          <a
-            className={styles.brand}
-            href="#inicio"
-            aria-label="Cravo Sur Energía, inicio"
-            onClick={() => setNav(false)}
-          >
-            <img src="/media/marca.svg" alt="Cravo Sur Energía" width="178" height="46" />
-          </a>
-          <nav
-            id="landing-nav"
-            aria-label="Navegación del sitio"
-            className={styles.navigation}
-            data-open={nav}
-          >
-            {sections.map(([id, name]) => (
-              <a
-                href={'#' + id}
-                key={id}
-                aria-current={section === id ? 'location' : undefined}
-                onClick={() => setNav(false)}
-              >
-                {name}
-              </a>
-            ))}
-          </nav>
-          <button
-            className={styles.access}
-            onClick={() => {
-              setNav(false)
-              onAccess()
-            }}
-            aria-label={signedIn ? 'Volver a mi portal' : 'Portal de propietarios'}
-          >
-            <UserRound size={18} />
-            <span>{signedIn ? 'Mi portal' : 'Portal de propietarios'}</span>
-            <b>{signedIn ? 'Mi portal' : 'Ingresar'}</b>
-          </button>
-          <button
-            ref={menuButton}
-            className={styles.menu}
-            onClick={() => setNav(!nav)}
-            aria-expanded={nav}
-            aria-controls="landing-nav"
-            aria-label={nav ? 'Cerrar menú' : 'Abrir menú'}
-          >
-            {nav ? <X /> : <Menu />}
-          </button>
-        </div>
-      </header>
-      <main onClick={() => setNav(false)}>
+      <PublicHeader page="inicio" onAccess={onAccess} signedIn={signedIn} />
+      <main>
         <section
           className={styles.hero}
           aria-roledescription="carrusel"
@@ -288,30 +198,23 @@ export default function Landing({ onAccess, signedIn }: LandingProps) {
             <p className={styles.label}>Nosotros</p>
             <h2>Cravo Sur Energía</h2>
             <p>
-              Somos una empresa de ingeniería eléctrica en Yopal. En La Castellana aportamos nuestra
-              experiencia en redes de distribución y alumbrado vial a la coordinación del diseño
-              eléctrico.
+              Somos una empresa fundada por ingenieros eléctricos en Yopal. Nacimos para coordinar
+              el diseño eléctrico de La Castellana y trabajamos en proyectos solares y redes de baja
+              y media tensión en distintas regiones de Colombia.
             </p>
-            <p>
-              Estudiamos cómo llevar energía a las viviendas y dónde ubicar las luminarias según el
-              ancho de las vías y los accesos. Un contratista especializado se encargará de la
-              construcción.
-            </p>
+            <div className={styles.companyLinks}>
+              <a className={styles.access} href="/nosotros/">
+                Conozca la empresa <ArrowRight size={17} />
+              </a>
+              <a className={styles.textLink} href="/contacto/">
+                Contáctenos <ArrowUpRight size={17} />
+              </a>
+            </div>
             <DocumentLink href="/documentos/cravo-sur.pdf" label="Perfil de la empresa" />
           </div>
         </section>
       </main>
-      <footer className={styles.foot}>
-        <div className={styles.bar}>
-          <img src="/media/marca-clara.svg" alt="Cravo Sur Energía" width="162" height="42" />
-          <p>
-            CRAVO SUR ENERGIA S.A.S <span>·</span> Yopal, Casanare
-          </p>
-          <a href="#inicio">
-            Volver arriba <ArrowUp size={16} />
-          </a>
-        </div>
-      </footer>
+      <PublicFooter />
     </div>
   )
 }

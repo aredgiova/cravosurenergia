@@ -21,3 +21,8 @@ verify_enabled = true
 [auth.email.template.invite]
 subject = "Cravo Sur Energía · Confirme su ingreso a La Castellana"
 content_path = "./supabase/templates/invite.html"
+
+# Entrada pública. La función valida la clave publicable, el origen y el formulario.
+# Las funciones de administración conservan la verificación de sesión.
+[functions.recibir-consulta]
+verify_jwt = false

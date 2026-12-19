@@ -1,0 +1,297 @@
+.layout {
+  display: grid;
+  grid-template-columns: 46% 54%;
+  min-height: calc(100svh - var(--nav-height));
+}
+.intro {
+  position: relative;
+  isolation: isolate;
+  background: var(--ink);
+  display: grid;
+  align-items: center;
+  padding: 80px 5.2vw 104px var(--edge);
+  color: white;
+}
+.intro img,
+.intro::before {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  inset: 0;
+  object-fit: cover;
+  object-position: 64% center;
+  z-index: -2;
+}
+.intro::before {
+  content: '';
+  background:
+    linear-gradient(120deg, #022b31d9, #022b315c), linear-gradient(0deg, #021d22b0, transparent);
+  z-index: -1;
+}
+.intro p {
+  color: white;
+}
+.intro h1 {
+  font-size: clamp(2.8rem, 4.45vw, 4.95rem);
+  letter-spacing: -0.05em;
+  text-wrap: balance;
+  line-height: 1.09;
+  margin: 21px 0 24px -0.03em;
+  max-width: 10em;
+}
+.lead {
+  font-size: clamp(1.015rem, 1.27vw, 1.22rem);
+  max-width: 27em;
+  text-wrap: pretty;
+  line-height: 1.7;
+}
+.intro address {
+  font-style: normal;
+  display: grid;
+  gap: 20px;
+  margin-top: clamp(32px, 3.7vw, 54px);
+  font-weight: 600;
+  font-size: clamp(0.9rem, 1.2vw, 1.04rem);
+}
+.intro address span,
+.intro small {
+  display: inline-flex;
+  align-items: center;
+  gap: 13px;
+}
+.intro address span {
+  width: fit-content;
+  overflow-wrap: anywhere;
+}
+.intro address svg {
+  color: var(--gold);
+}
+.intro small {
+  position: absolute;
+  left: var(--edge);
+  bottom: 24px;
+  font-size: 0.73rem;
+  gap: 7px;
+}
+.panel {
+  padding: clamp(48px, 4.25vw, 90px) var(--edge) clamp(48px, 4.25vw, 90px) clamp(48px, 6.5vw, 114px);
+  display: grid;
+  align-content: center;
+}
+.contact,
+.success {
+  max-width: 610px;
+  width: 100%;
+}
+.panel h2 {
+  font-size: clamp(1.75rem, 2.5vw, 2.7rem);
+  letter-spacing: -0.046em;
+}
+.contact > p {
+  margin: 8px 0 26px;
+  font-size: 0.92rem;
+}
+.contact fieldset {
+  display: grid;
+  gap: 18px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.field {
+  display: grid;
+  gap: 7px;
+  color: var(--ink);
+  font-size: 0.91rem;
+  font-weight: 700;
+}
+.field :is(input, textarea, select) {
+  width: 100%;
+  font-size: 0.97rem;
+  font-weight: 500;
+  line-height: 1.5;
+  padding: 12px 15px;
+  min-height: 47px;
+  border-radius: 10px;
+  background: white;
+  border: 1px solid #bfd1d1;
+}
+.field :is(input, textarea, select):focus {
+  outline: 3px solid #00746828;
+  border-color: var(--green);
+}
+.field :is(input, textarea)::placeholder,
+.field select:invalid {
+  color: #60787c;
+  opacity: 1;
+}
+.field textarea {
+  resize: vertical;
+  min-height: 102px;
+}
+.select {
+  position: relative;
+}
+.select select {
+  appearance: none;
+  cursor: pointer;
+  padding-right: 44px;
+}
+.select option {
+  color: var(--ink);
+}
+.select svg {
+  position: absolute;
+  top: 50%;
+  right: 16px;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.consent {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  color: #405f61;
+  line-height: 1.55;
+  font-size: 0.86rem;
+}
+.consent input {
+  flex-shrink: 0;
+  margin: 2px 0 0;
+  width: 18px;
+  height: 18px;
+}
+.consent label {
+  cursor: pointer;
+}
+.consent button {
+  font-weight: 700;
+  color: var(--deep);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.submit {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 15px;
+  padding: 12px 25px;
+  min-height: 50px;
+  justify-self: start;
+  border-radius: 30px;
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: white;
+  background: var(--ink);
+  margin-top: 4px;
+}
+.submit:not(:disabled):hover {
+  background: var(--deep);
+}
+.error {
+  color: #8c3224;
+  font-size: 0.92rem;
+}
+.success > svg {
+  color: var(--green);
+  margin-bottom: 16px;
+}
+.success p {
+  margin: 18px 0 26px;
+  max-width: 34em;
+}
+.privacy {
+  border-radius: 20px;
+  width: min(92%, 540px);
+  padding: clamp(22px, 3vw, 38px);
+  max-height: 88svh;
+  overflow-wrap: anywhere;
+}
+.privacy > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--green);
+}
+.privacy button {
+  display: grid;
+  place-items: center;
+  background: var(--paper);
+  height: 40px;
+  width: 40px;
+  border-radius: 50%;
+  color: var(--ink);
+}
+.privacy h2 {
+  font-size: 1.65rem;
+  margin-top: 16px;
+}
+.privacy p {
+  font-size: 0.94rem;
+  margin-top: 14px;
+}
+@media (max-width: 930px) {
+  .layout {
+    grid-template-columns: 1fr;
+    min-height: 0;
+  }
+  .intro {
+    padding: 52px var(--edge) 72px;
+  }
+  .intro img {
+    object-position: 70% 36%;
+  }
+  .intro h1 {
+    max-width: none;
+    margin: 14px 0 16px;
+    font-size: clamp(2.35rem, 7.8vw, 3.2rem);
+  }
+  .intro .lead {
+    max-width: 34em;
+    font-size: 1rem;
+  }
+  .intro address {
+    gap: 12px;
+    margin-top: 26px;
+  }
+  .intro small {
+    bottom: 18px;
+    font-size: 0.68rem;
+  }
+  .panel {
+    padding: 42px var(--edge) 54px;
+  }
+  .contact,
+  .success {
+    max-width: none;
+  }
+  .field :is(input, textarea, select) {
+    font-size: 1rem;
+  }
+}
+@media (max-width: 520px) {
+  .intro {
+    padding-block: 36px 62px;
+  }
+  .intro .lead {
+    font-size: 0.94rem;
+    line-height: 1.6;
+  }
+  .intro address {
+    font-size: 0.86rem;
+    gap: 9px;
+  }
+  .intro address span {
+    gap: 9px;
+  }
+  .intro address svg {
+    width: 18px;
+  }
+  .panel {
+    padding-top: 33px;
+  }
+  .submit {
+    width: 100%;
+  }
+}

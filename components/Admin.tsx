@@ -7,6 +7,7 @@ import {
   CircleCheck,
   CircleAlert,
   ClipboardList,
+  Inbox,
   LockKeyhole,
   Link2,
   MailPlus,
@@ -18,6 +19,7 @@ import {
 import { dateLabel, pesos, type Payment } from '../lib/finance'
 import { inviteOwner } from '../lib/invitations'
 import { STAGES, type AdminAction, type PortalData } from '../lib/portal'
+import { AdminInbox } from './AdminInbox'
 import styles from './Admin.module.css'
 
 type AdminProps = { data: PortalData; save: (action: AdminAction) => Promise<void> }
@@ -27,6 +29,7 @@ const tabs = [
   { label: 'Propietarios', icon: UsersRound },
   { label: 'Pagos', icon: ReceiptText },
   { label: 'Avances', icon: Megaphone },
+  { label: 'Consultas', icon: Inbox },
 ]
 const statusLabels = { pending: 'En revisión', confirmed: 'Confirmado', void: 'Anulado' }
 
@@ -785,8 +788,10 @@ export function Admin(props: AdminProps) {
         <Owners {...props} />
       ) : section === 1 ? (
         <Payments {...props} />
-      ) : (
+      ) : section === 2 ? (
         <Updates {...props} />
+      ) : (
+        <AdminInbox />
       )}
     </div>
   )

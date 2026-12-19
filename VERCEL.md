@@ -33,6 +33,12 @@ npm start
 
 Siga [la guía de acceso](ACCESOS.md) para configurar Supabase Auth, el proveedor SMTP, la plantilla de invitación y el segundo factor. El despliegue de Vercel solo publica la aplicación. Los cambios de la base de datos, la función de invitaciones y el envío de correo se gestionan en Supabase. El envío de invitaciones desde un navegador se limita al dominio principal.
 
+### Preparar el formulario de contacto
+
+Aplique la migración `private_contact_messages` y publique la función `recibir-consulta` junto con sus archivos `handler.ts` y `contact.ts`. El sitio llama a esta función con la clave publicable, sin sesión de usuario. La función verifica la clave con `SUPABASE_PUBLISHABLE_KEYS` y usa la credencial de servicio únicamente dentro de Supabase. Respete el ajuste específico de JWT de cada función en `supabase/config.toml`. El formulario admite el origen `https://www.cravosurenergia.com`. Para desarrollo, simule las respuestas o despliegue en un proyecto aislado con su propio origen.
+
+Antes de anunciar el correo comercial como canal de recepción, compruebe su configuración MX y pruebe la entrega con autorización. El formulario guarda las consultas en el portal, independientemente del correo comercial.
+
 ## 3. Desplegar desde GitHub
 
 1. Suba los cambios a una rama de trabajo y abra una solicitud de integración hacia `main`.
