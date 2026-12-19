@@ -15,7 +15,7 @@ El repositorio [aredgiova/cravosurenergia](https://github.com/aredgiova/cravosur
 
 Las variables `NEXT_PUBLIC_SUPABASE_URL` y `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` ya están en el proyecto de Vercel. Ambas se incorporan al navegador al compilar. Utilice solo la clave publicable de Supabase. Nunca guarde claves privadas, de servicio o SMTP en variables `NEXT_PUBLIC_*`. Si cambia las variables, vuelva a desplegar.
 
-**Desarrollo, vista previa y producción usan la misma base de Supabase.** Las acciones de administración afectan a los registros reales. Para revisar la interfaz, use «Explorar una cuenta de ejemplo». Para probar operaciones de escritura con datos ficticios, configure una base de pruebas aparte y cambie las variables del entorno correspondiente. La migración ya está aplicada en la base actual.
+**Desarrollo, vista previa y producción usan la misma base de Supabase.** Las acciones de administración afectan a los registros reales. Para probar el portal con datos ficticios, configure una base de pruebas aparte y cambie las variables del entorno correspondiente. Aplique las migraciones y configure el plan desde un entorno privado según [README.md](README.md) antes de publicar la aplicación.
 
 ## 1. Preparar el equipo local
 
@@ -42,7 +42,7 @@ Siga [la guía de acceso](ACCESOS.md) para configurar Supabase Auth, el proveedo
 ## 4. Verificar antes de invitar a los propietarios
 
 - Confirme que Vercel indique **Ready** y que el dominio sin `www` lleve al portal en HTTPS con `www`.
-- Compruebe la portada, la cuenta de ejemplo, las 14 cuotas y la descarga de los tres documentos en un celular.
+- En un celular sin sesión, compruebe el recorrido del plano, el enlace al sector y los dos PDF. Verifique que ni la portada ni los documentos divulguen condiciones económicas o avances y que las rutas retiradas devuelvan HTTP 404.
 - Revise **Site URL** y active la cuenta administradora reservada mediante invitación. Verifique el acceso a [Administración](https://www.cravosurenergia.com/#administracion) con una aplicación de autenticación.
 - Con una cuenta externa autorizada, valide la invitación, la recuperación de contraseña y el cierre de sesión. Compruebe que la cuenta no tenga permisos administrativos ni vea lotes ajenos.
 - Revise el aviso de privacidad y los canales de atención antes de comunicar el enlace. Consulte [README.md](README.md) para vincular lotes y confirmar abonos.

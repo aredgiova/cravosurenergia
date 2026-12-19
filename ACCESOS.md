@@ -1,6 +1,6 @@
 # Administración del acceso a La Castellana
 
-La administración verifica la identidad y la titularidad antes de invitar. El propietario elige su propia contraseña y solo accede a sus lotes y pagos. Los comunicados del proyecto son públicos.
+La administración verifica la identidad y la titularidad antes de invitar. El propietario elige su propia contraseña y solo accede a sus lotes y pagos. La consulta del plan y de los comunicados del proyecto requiere una cuenta verificada y vigente con perfil en el portal.
 
 ## Configuración inicial de Supabase
 
@@ -25,5 +25,5 @@ El despliegue de Next.js en Vercel no modifica Supabase Auth. En un proyecto nue
 
 - La función comprueba la sesión con Supabase Auth y pide autorización a PostgreSQL usando la identidad del solicitante. El acceso administrativo requiere un correo reservado y confirmado, una cuenta vigente y una sesión con segundo factor (`aal2`). El rol nunca se concede por el nombre o los metadatos de registro.
 - El servidor exige una autorización reciente para crear un nuevo propietario y una invitación emitida por Auth. Los correos de acceso quedan vinculados a la cuenta. Las cuentas previamente confirmadas conservan sus datos.
-- Las políticas por fila protegen perfiles, lotes y pagos. Los datos se envían por la API tipada o como parámetros de funciones SQL. No construya consultas concatenando texto ingresado por usuarios. Las tres tablas privadas mantienen [RLS sin políticas de acceso directo](https://supabase.com/docs/guides/database/database-linter?lint=0008_rls_enabled_no_policy) de forma deliberada.
+- Las políticas por fila protegen perfiles, lotes, pagos, condiciones del proyecto y comunicados. Los datos se envían por la API tipada o como parámetros de funciones SQL. No construya consultas concatenando texto ingresado por usuarios. Las tres tablas privadas mantienen [RLS sin políticas de acceso directo](https://supabase.com/docs/guides/database/database-linter?lint=0008_rls_enabled_no_policy) de forma deliberada.
 - Ejecute `npm test`, `npm run typecheck`, `npm run build` y `npm audit --omit=dev`. Compruebe [los permisos](tests/permissions.sql) en una base aislada. Revise periódicamente los avisos de Supabase y la disponibilidad de [protección de contraseñas filtradas](https://supabase.com/docs/guides/auth/password-security#password-strength-and-leaked-password-protection). Estas comprobaciones reducen riesgos y no garantizan seguridad absoluta.

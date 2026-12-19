@@ -182,7 +182,7 @@ export function Auth({ mode, close, takeInvitation }: AuthProps) {
           <form className="stack" onSubmit={submit}>
             <p>
               {step === 'login'
-                ? 'Consulte el saldo y los abonos de sus lotes.'
+                ? 'Acceda al portal de propietarios de La Castellana.'
                 : activating
                   ? 'Elija una contraseña de al menos 12 caracteres para activar su acceso a Cravo Sur Energía.'
                   : step === 'forgot'

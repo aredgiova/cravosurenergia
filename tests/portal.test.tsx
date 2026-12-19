@@ -1,18 +1,21 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { cleanup, render, screen, fireEvent, waitFor, act, within } from '@testing-library/react'
-import Home from '../components/Portal'
+import Portal from '../components/Portal'
 import { getNews } from '../lib/news'
 import { getPrivate } from '../lib/database'
 import { confirmInvitation } from '../lib/activation'
-import { pesos } from '../lib/finance'
+import { pesos, planTotal } from '../lib/finance'
+import type { PortalData } from '../lib/portal'
 import { Auth } from '../components/Auth'
 
+const rawQuery = vi.hoisted(() => vi.fn())
 const api = vi.hoisted(() => ({
   onAuthStateChange: vi.fn(),
   mfa: { getAuthenticatorAssuranceLevel: vi.fn() },
   getSession: vi.fn(),
   signInWithPassword: vi.fn(),
+  signOut: vi.fn(),
   resetPasswordForEmail: vi.fn(),
 }))
 vi.mock('../components/AdminMfa', () => ({
@@ -25,11 +28,66 @@ vi.mock('../components/Admin', () => ({
 }))
 vi.mock('../lib/activation', () => ({ confirmInvitation: vi.fn() }))
 vi.mock('../lib/database', () => ({
-  db: { auth: api },
+  db: { auth: api, from: rawQuery },
   getPrivate: vi.fn(),
   writeAdmin: vi.fn(),
 }))
-vi.mock('../lib/news', () => ({ getNews: vi.fn().mockResolvedValue([]) }))
+vi.mock('../lib/news', () => ({ getNews: vi.fn() }))
+
+const terms = { initial: 1300, installment: 210, installments: 3 }
+const owner = {
+  profiles: [
+    { name: 'Titular privado', email: 'titular@example.invalid', is_admin: false, id: 'a' },
+  ],
+  lots: [
+    { code: 'PRIV-01', owner_id: 'a', id: '1' },
+    { code: 'PRIV-02', owner_id: 'a', id: '2' },
+  ],
+  payments: [
+    {
+      amount: 130,
+      reference: 'ABONO-INTERNO',
+      lot_id: '1',
+      id: 'p1',
+      status: 'confirmed',
+      paid_on: '2026-03-15',
+    },
+  ],
+  terms,
+} satisfies Omit<PortalData, 'updates'>
+const bulletin = {
+  id: 'interno',
+  title: 'Comunicado privado',
+  body: 'Contenido exclusivo de los propietarios',
+  stage: 2,
+  created_at: '2026-03-16T13:00:00Z',
+}
+
+function expectPublicOnly() {
+  const text = document.body.textContent
+  expect(text).not.toMatch(
+    /\$\s*\d|\bCOP\b|cuotas?|saldo por pagar|mis pagos|plan de pagos|historial de pagos|antes de pagar/i,
+  )
+  expect(text).not.toMatch(
+    /estado del proyecto|etapa actual|etapa inicial|comunicados?|aviso de pago|canales autorizados/i,
+  )
+  expect(text).not.toMatch(
+    /cuenta de ejemplo|historial de ejemplo|datos ficticios|salir del ejemplo|\bdemo\b/i,
+  )
+  expect(text).not.toMatch(/Titular privado|PRIV-0|ABONO-INTERNO|titular@example.invalid/)
+  expect(text).not.toContain(bulletin.title)
+  expect(text).not.toContain(bulletin.body)
+  expect(document.querySelector('.shell, .notice, .sample, .milestones')).toBeNull()
+}
+
+function expectNoQueries() {
+  expect(getNews).not.toHaveBeenCalled()
+  // getPrivate reúne el perfil, las condiciones del plan, los lotes y los pagos.
+  expect(getPrivate).not.toHaveBeenCalled()
+  expect(rawQuery).not.toHaveBeenCalled()
+  expect(api.mfa.getAuthenticatorAssuranceLevel).not.toHaveBeenCalled()
+}
+
 beforeEach(() => {
   window.history.replaceState(null, '', '/')
   window.scrollTo = vi.fn()
@@ -40,6 +98,9 @@ beforeEach(() => {
     this.open = false
   }
   api.getSession.mockResolvedValue({ data: { session: null }, error: null })
+  api.signOut.mockResolvedValue({ error: null })
+  vi.mocked(getNews).mockResolvedValue([bulletin])
+  vi.mocked(getPrivate).mockResolvedValue(owner)
   api.onAuthStateChange.mockReturnValue({ data: { subscription: { unsubscribe: vi.fn() } } })
 })
 afterEach(() => {
@@ -47,75 +108,184 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 describe('Portal de La Castellana', () => {
-  it('muestra la publicación del servidor sin repetir la consulta ni cargar cuentas', () => {
-    render(
-      <Home
-        initialNews={[
-          {
-            id: 'public',
-            title: 'Avance de la red',
-            body: 'Novedades de prueba',
-            stage: 1,
-            created_at: '2026-12-15T13:00:00Z',
-          },
-        ]}
-      />,
-    )
-    expect(screen.getByText('Avance de la red')).toBeDefined()
-    expect(getNews).not.toHaveBeenCalled()
-    expect(getPrivate).not.toHaveBeenCalled()
-  })
-  it('muestra el plan general sin información privada y permite salir del ejemplo', async () => {
-    render(<Home />)
-    expect(screen.getByText('La Castellana')).toBeDefined()
-    expect(getPrivate).not.toHaveBeenCalled()
-    expect(screen.queryByText('Daniela Rojas')).toBeNull()
-    fireEvent.click(screen.getByText(/Explorar una cuenta de ejemplo/))
-    expect(screen.getByText('Lote A-12')).toBeDefined()
-    fireEvent.click(screen.getByText('Ver mis pagos'))
-    expect(screen.getByText('Historial de pagos')).toBeDefined()
-    expect(
-      screen.getByText(pesos(7700000).replaceAll('\u00a0', ' '), { exact: false }),
-    ).toBeDefined()
-    fireEvent.click(screen.getByText('Ver detalle de cuotas'))
-    expect(screen.getByText('Cuota 14')).toBeDefined()
-    fireEvent.click(screen.getAllByText('Salir del ejemplo')[0])
-    expect(screen.queryByText('Lote A-12')).toBeNull()
-  })
-  it('la sesión privada se borra al salir y cada lote se consulta por separado', async () => {
-    vi.mocked(getPrivate).mockResolvedValue({
-      profiles: [{ name: 'Titular', email: 'ejemplo@example.invalid', is_admin: false, id: 'a' }],
-      lots: [
-        { code: '101', owner_id: 'a', id: '1' },
-        { code: '102', owner_id: 'a', id: '2' },
-      ],
-      payments: [
-        {
-          amount: 500000,
-          reference: 'PAGO-101',
-          lot_id: '1',
-          id: 'p1',
-          status: 'confirmed',
-          paid_on: '2026-03-15',
-        },
-      ],
-    })
-    render(<Home />)
+  it('la portada ofrece los dos PDF públicos y permite ingresar sin cargar información privada', async () => {
+    render(<Portal />)
     const notify = api.onAuthStateChange.mock.calls[0][0]
+    act(() => notify('INITIAL_SESSION', null))
+    expect(screen.getByRole('heading', { name: 'La Castellana', level: 1 })).toBeDefined()
+    const links = Array.from(document.querySelectorAll('a[href$=".pdf"]'), (a) =>
+      a.getAttribute('href'),
+    )
+    expect(new Set(links)).toEqual(
+      new Set(['/documentos/la-castellana.pdf', '/documentos/cravo-sur.pdf']),
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Portal de propietarios' }))
+    await screen.findByRole('dialog', { name: 'Ingresar a mi cuenta' })
+    expectPublicOnly()
+    expectNoQueries()
+  })
+
+  it('el menú de la portada solo enlaza secciones públicas y permite salir con Escape', () => {
+    render(<Portal />)
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir menú' }))
+    const close = screen.getByRole('button', { name: 'Cerrar menú', expanded: true })
+    const menu = screen.getByRole('navigation', { name: 'Navegación del sitio' })
+    expect(close.getAttribute('aria-controls')).toBe(menu.id)
+    expect(
+      within(menu)
+        .getAllByRole('link')
+        .map((link) => link.getAttribute('href')),
+    ).toEqual(['#inicio', '#la-castellana', '#ubicacion', '#nosotros'])
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.getByRole('button', { name: 'Abrir menú', expanded: false })).toBe(
+      document.activeElement,
+    )
+    expectPublicOnly()
+    expectNoQueries()
+  })
+
+  it('cambia las imágenes y recorre el plano completo sin solicitar datos de cuenta', () => {
+    render(<Portal />)
+    for (const title of ['El regreso a casa', 'Cravo Sur Energía', 'La Castellana']) {
+      fireEvent.click(screen.getByRole('button', { name: 'Imagen siguiente' }))
+      expect(screen.getByRole('heading', { name: title, level: 1 })).toBeDefined()
+      expectPublicOnly()
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Recorrer el plano' }))
+    const tour = screen.getByRole('dialog', { name: 'Recorrido por La Castellana' })
+    const guide = within(tour)
+    expect(guide.getByRole('heading', { name: 'Vista general' })).toBeDefined()
+    fireEvent.click(guide.getByRole('button', { name: 'Comenzar' }))
+    for (const title of ['Glorieta occidental', 'Corredor central', 'Glorieta oriental']) {
+      expect(guide.getByRole('heading', { name: title })).toBeDefined()
+      expectPublicOnly()
+      fireEvent.keyDown(tour, { key: 'ArrowRight' })
+    }
+    expect(guide.getByRole('heading', { name: 'Vista general' })).toBeDefined()
+    fireEvent.click(guide.getByRole('button', { name: 'Cerrar recorrido' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expectNoQueries()
+  })
+
+  it.each([
+    '',
+    '#inicio',
+    '#inversion',
+    '#proyecto',
+    '#ayuda',
+    '#documentos',
+    '#resumen',
+    '#cuenta',
+    '#administracion',
+    '#registro',
+    '#ingresar',
+  ])('sin sesión, /%s no muestra ni solicita información del portal', async (hash) => {
+    window.history.replaceState(null, '', '/' + hash)
+    render(<Portal />)
+    expectPublicOnly()
+    expectNoQueries()
+    const notify = api.onAuthStateChange.mock.calls[0][0]
+    await act(async () => notify('INITIAL_SESSION', null))
+    if (['#cuenta', '#administracion', '#registro', '#ingresar'].includes(hash)) {
+      await screen.findByRole('dialog', { name: 'Ingresar a mi cuenta' })
+    }
+    expectPublicOnly()
+    expectNoQueries()
+  })
+
+  it('si ya existe sesión, la portada espera a que el propietario decida volver a su portal', async () => {
+    window.history.replaceState(null, '', '/#inicio')
+    render(<Portal />)
+    const notify = api.onAuthStateChange.mock.calls[0][0]
+    await act(async () => notify('INITIAL_SESSION', { user: { id: 'a' } }))
+    expectPublicOnly()
+    expectNoQueries()
+    fireEvent.click(screen.getByRole('button', { name: 'Volver a mi portal' }))
+    await screen.findByText('Hola, Titular')
+    expect(location.hash).toBe('#resumen')
+    expect(getPrivate).toHaveBeenCalledOnce()
+    expect(getNews).toHaveBeenCalledOnce()
+  })
+
+  it('al acreditar la sesión usa las condiciones privadas y separa los pagos por lote', async () => {
+    render(<Portal />)
+    const notify = api.onAuthStateChange.mock.calls[0][0]
+    act(() => notify('INITIAL_SESSION', null))
+    expectNoQueries()
     act(() => notify('SIGNED_IN', { user: { id: 'a' } }))
-    await waitFor(() => screen.getByText('Ver mis pagos'))
+    await screen.findByText('Hola, Titular')
+    expect(getPrivate).toHaveBeenCalledOnce()
+    expect(getNews).toHaveBeenCalledOnce()
+    expect(screen.getByText('Lote PRIV-01')).toBeDefined()
+    expect(screen.getByText('Etapa actual')).toBeDefined()
+    expect(screen.getByText(bulletin.title)).toBeDefined()
+    const balance = planTotal(terms) - owner.payments[0].amount
+    expect(document.body.textContent).toContain(pesos(balance))
     fireEvent.click(screen.getByText('Ver mis pagos'))
-    expect(screen.getByText('PAGO-101')).toBeDefined()
+    expect(screen.getByText('ABONO-INTERNO')).toBeDefined()
+    expect(document.body.textContent).toContain(pesos(terms.initial))
+    expect(document.body.textContent).toContain(pesos(terms.installment))
+    fireEvent.click(screen.getByText('Ver detalle de cuotas'))
+    expect(screen.getByText('Cuota 3')).toBeDefined()
+    expect(screen.queryByText('Cuota 4')).toBeNull()
     fireEvent.change(screen.getByRole('combobox'), { target: { value: '2' } })
-    expect(screen.queryByText('PAGO-101')).toBeNull()
+    expect(screen.queryByText('ABONO-INTERNO')).toBeNull()
+    expect(screen.getByText('Lote PRIV-02')).toBeDefined()
     expect(screen.queryByText('Administración')).toBeNull()
     act(() => notify('SIGNED_OUT', null))
-    expect(screen.queryByText('Lote 102')).toBeNull()
-    expect(screen.queryByText('Titular')).toBeNull()
+    expect(location.hash).toBe('#inicio')
+    expectPublicOnly()
   })
+
+  it('al cerrar sesión desaparecen los comunicados y no se recuperan con el historial', async () => {
+    window.history.replaceState(null, '', '/#proyecto')
+    render(<Portal />)
+    const notify = api.onAuthStateChange.mock.calls[0][0]
+    act(() => notify('INITIAL_SESSION', { user: { id: 'a' } }))
+    await screen.findByText(bulletin.body)
+    expect(screen.getByText(bulletin.title)).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar sesión' }))
+    await waitFor(() => expect(location.hash).toBe('#inicio'))
+    expect(api.signOut).toHaveBeenCalledWith({ scope: 'local' })
+    expectPublicOnly()
+    vi.clearAllMocks()
+    window.history.replaceState(null, '', '/#proyecto')
+    fireEvent.popState(window)
+    expectPublicOnly()
+    expectNoQueries()
+  })
+
+  it('ignora la respuesta de comunicados si llega después de cerrar la sesión', async () => {
+    let deliver!: (updates: (typeof bulletin)[]) => void
+    vi.mocked(getNews).mockReturnValueOnce(
+      new Promise((resolve) => {
+        deliver = resolve
+      }),
+    )
+    render(<Portal />)
+    const notify = api.onAuthStateChange.mock.calls[0][0]
+    act(() => notify('INITIAL_SESSION', { user: { id: 'a' } }))
+    await screen.findByText('Hola, Titular')
+    expect(getNews).toHaveBeenCalledOnce()
+    act(() => notify('SIGNED_OUT', null))
+    await act(async () => deliver([bulletin]))
+    expectPublicOnly()
+  })
+
+  it('no presenta información financiera ni comunicados si faltan las condiciones de la cuenta', async () => {
+    vi.mocked(getPrivate).mockResolvedValueOnce({ ...owner, terms: null })
+    render(<Portal />)
+    const notify = api.onAuthStateChange.mock.calls[0][0]
+    act(() => notify('INITIAL_SESSION', { user: { id: 'a' } }))
+    await screen.findByText(/No se pudo verificar la cuenta/)
+    expect(screen.queryByText('Estado del proyecto')).toBeNull()
+    expect(screen.queryByText(bulletin.title)).toBeNull()
+    expect(document.body.textContent).not.toMatch(/\$\s*\d|PRIV-01|ABONO-INTERNO/)
+  })
+
   it('el antiguo enlace de registro abre el ingreso y explica quién crea las cuentas', async () => {
     window.history.replaceState(null, '', '/#registro')
-    render(<Home />)
+    render(<Portal />)
     const modal = within(await screen.findByRole('dialog', { name: 'Ingresar a mi cuenta' }))
     expect(modal.getByText(/Solo la administración/)).toBeDefined()
     expect(screen.queryByRole('button', { name: /Crear (una )?cuenta/i })).toBeNull()
@@ -137,12 +307,13 @@ describe('Portal de La Castellana', () => {
       profiles: [{ name: 'Operador', email: 'admin@example.invalid', is_admin: true, id: 'admin' }],
       lots: [],
       payments: [],
+      terms,
     })
     const first = { data: { currentLevel: 'aal1' }, error: null }
     const second = { data: { currentLevel: 'aal2' }, error: null }
     api.mfa.getAuthenticatorAssuranceLevel.mockResolvedValue(first)
     const session = { user: { id: 'admin' } }
-    render(<Home />)
+    render(<Portal />)
     const notify = api.onAuthStateChange.mock.calls[0][0]
     act(() => notify('INITIAL_SESSION', session))
     const verify = await screen.findByText('Verificar código temporal')
@@ -164,7 +335,7 @@ describe('Portal de La Castellana', () => {
   const password = 'solo-para-prueba-882'
   function openInvitation() {
     window.history.replaceState(null, '', '/#activar=' + token)
-    render(<Home />)
+    render(<Portal />)
     expect(location.hash).toBe('')
     expect(document.body.textContent).not.toContain(token)
     expect(screen.queryByText('Confirmar mi ingreso')).toBeNull()
@@ -240,7 +411,7 @@ describe('Portal de La Castellana', () => {
 
   it('retira un enlace mal formado de la dirección y descarta el código', () => {
     window.history.replaceState(null, '', '/#activar=incompleto')
-    render(<Home />)
+    render(<Portal />)
     expect(location.hash).toBe('')
     expect(screen.getByRole('alert').textContent).toMatch(/enlace de invitación está incompleto/)
     expect(screen.queryByRole('dialog')).toBeNull()
@@ -269,7 +440,7 @@ describe('Portal de La Castellana', () => {
   })
   it('orienta al propietario si el enlace se abre sin el verificador local', () => {
     window.history.replaceState(null, '', '/?code=ejemplo')
-    render(<Home />)
+    render(<Portal />)
     const notify = api.onAuthStateChange.mock.calls[0][0]
     act(() => notify('INITIAL_SESSION', null))
     expect(screen.getByText(/mismo navegador/)).toBeDefined()

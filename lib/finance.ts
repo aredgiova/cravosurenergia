@@ -7,10 +7,19 @@ export type Payment = {
   status: 'pending' | 'confirmed' | 'void'
 }
 
-export const INITIAL = 2_500_000
-export const INSTALLMENT = 700_000
-export const COUNT = 14
-export const TOTAL = INITIAL + COUNT * INSTALLMENT
+export type Terms = {
+  initial: number
+  installment: number
+  installments: number
+}
+
+export function planTotal({ initial, installment, installments }: Terms) {
+  const total = initial + installment * installments
+  if (![initial, installment, installments, total].every((n) => Number.isSafeInteger(n) && n > 0)) {
+    throw new RangeError('No se pudo validar el plan de pagos.')
+  }
+  return total
+}
 
 const money = new Intl.NumberFormat('es-CO', {
   style: 'currency',
@@ -75,7 +84,8 @@ function uniquePayments(payments: Payment[]) {
  * La distribución es una estimación. Se cubre primero la inicial y después las
  * cuotas ordinarias en orden. No establece fechas de vencimiento ni mora.
  */
-export function summarize(payments: Payment[]) {
+export function summarize(payments: Payment[], terms: Terms) {
+  const total = planTotal(terms)
   let paid = 0
   let pending = 0
   for (const payment of uniquePayments(payments)) {
@@ -90,8 +100,8 @@ export function summarize(payments: Payment[]) {
   let available = paid
   const installments: Installment[] = []
   let completed = 0
-  for (let number = 0; number <= COUNT; number++) {
-    const amount = number === 0 ? INITIAL : INSTALLMENT
+  for (let number = 0; number <= terms.installments; number++) {
+    const amount = number === 0 ? terms.initial : terms.installment
     const applied = Math.min(available, amount)
     available -= applied
     if (number > 0 && applied === amount) completed++
@@ -104,15 +114,15 @@ export function summarize(payments: Payment[]) {
     })
   }
 
-  const balance = Math.max(0, TOTAL - paid)
-  const percent = balance === 0 ? 100 : Math.floor((paid * 10_000) / TOTAL) / 100
+  const balance = Math.max(0, total - paid)
+  const percent = balance === 0 ? 100 : Number((BigInt(paid) * 10_000n) / BigInt(total)) / 100
   return {
     paid,
     pending,
     balance,
     credit: available,
     percent,
-    initialPaid: paid >= INITIAL,
+    initialPaid: paid >= terms.initial,
     completed,
     installments,
   }

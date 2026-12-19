@@ -9,18 +9,17 @@ import {
   CircleCheck,
   CalendarDays,
 } from 'lucide-react'
-import {
-  COUNT,
-  INITIAL,
-  INSTALLMENT,
-  TOTAL,
-  pesos,
-  dateLabel,
-  summarize,
-  type Payment,
-} from '../lib/finance'
+import { planTotal, pesos, dateLabel, summarize, type Payment, type Terms } from '../lib/finance'
 import type { Lot } from '../lib/portal'
-export function Plan({ onAccess, waiting = false }: { onAccess: () => void; waiting?: boolean }) {
+export function Plan({
+  terms,
+  onAccess,
+  waiting = false,
+}: {
+  terms: Terms
+  onAccess: () => void
+  waiting?: boolean
+}) {
   return (
     <section className="panel plan-card">
       <div className="card-title">
@@ -30,17 +29,19 @@ export function Plan({ onAccess, waiting = false }: { onAccess: () => void; wait
         <h2>Inversión por lote</h2>
       </div>
       <div className="amount">
-        {pesos(TOTAL)} <small>COP</small>
+        {pesos(planTotal(terms))} <small>COP</small>
       </div>
       <p className="small">Valor total por punto eléctrico</p>
       <div className="plan-breakdown">
         <div>
           <p>Cuota inicial</p>
-          <b>{pesos(INITIAL)}</b>
+          <b>{pesos(terms.initial)}</b>
         </div>
         <div>
-          <p>{COUNT} cuotas de</p>
-          <b>{pesos(INSTALLMENT)}</b>
+          <p>
+            {terms.installments} {terms.installments === 1 ? 'cuota' : 'cuotas'} de
+          </p>
+          <b>{pesos(terms.installment)}</b>
         </div>
       </div>
       {waiting ? (
@@ -54,10 +55,11 @@ export function Plan({ onAccess, waiting = false }: { onAccess: () => void; wait
   )
 }
 
-export function Estimate() {
+export function Estimate({ terms }: { terms: Terms }) {
   const [first, setFirst] = useState(false)
-  const [count, setCount] = useState(0)
-  const paid = count * INSTALLMENT + (first ? INITIAL : 0)
+  const [selected, setCount] = useState(0)
+  const count = Math.min(selected, terms.installments)
+  const paid = count * terms.installment + (first ? terms.initial : 0)
   return (
     <section className="panel stack">
       <div className="card-title">
@@ -73,35 +75,32 @@ export function Estimate() {
       <label className="row">
         Cuotas pagadas{' '}
         <b>
-          {count} de {COUNT}
+          {count} de {terms.installments}
         </b>
         <input
           className="slider"
           type="range"
           min="0"
-          max={COUNT}
+          max={terms.installments}
           value={count}
           onChange={(e) => setCount(+e.target.value)}
         />
       </label>
       <div className="soft row" aria-live="polite">
-        Saldo estimado <b>{pesos(TOTAL - paid)}</b>
+        Saldo estimado <b>{pesos(planTotal(terms) - paid)}</b>
       </div>
       <p className="small">Esta simulación no modifica sus abonos.</p>
     </section>
   )
 }
-type SummaryProps = { payments: Payment[]; lot: Lot }
+type SummaryProps = { payments: Payment[]; lot: Lot; terms: Terms }
 export function Balance({
   payments,
   lot,
+  terms,
   onDetails,
-}: {
-  payments: Payment[]
-  lot: Lot
-  onDetails?: () => void
-}) {
-  const totals = summarize(payments)
+}: SummaryProps & { onDetails?: () => void }) {
+  const totals = summarize(payments, terms)
   return (
     <section className="panel plan-card">
       <div className="row">
@@ -139,22 +138,17 @@ export function Balance({
           Ver mis pagos
         </button>
       ) : (
-        <p className="small">Inversión total de {pesos(TOTAL)} por punto.</p>
+        <p className="small">Inversión total de {pesos(planTotal(terms))} por punto.</p>
       )}
     </section>
   )
 }
 const statuses = { pending: 'En revisión', confirmed: 'Confirmado', void: 'Anulado' }
-export function History({
-  payments,
-  lot,
-  name,
-  demo,
-}: { name: string; demo: boolean } & SummaryProps) {
+export function History({ payments, lot, name, terms }: { name: string } & SummaryProps) {
   const [state, setState] = useState('all')
   const [detail, setDetail] = useState(false)
   const visible = payments.filter((p) => state === 'all' || state === p.status)
-  const totals = summarize(payments)
+  const totals = summarize(payments, terms)
   return (
     <div className="stack">
       <div className="print-title">
@@ -163,10 +157,9 @@ export function History({
           {name} · Lote {lot.code} ·{' '}
           {new Date().toLocaleDateString('es-CO', { timeZone: 'America/Bogota' })}
         </p>
-        {demo && <b>Ejemplo ficticio, sin validez</b>}
       </div>
       <div className="split">
-        <Balance lot={lot} payments={payments} />
+        <Balance lot={lot} payments={payments} terms={terms} />
         <section className="panel plan-card">
           <div className="card-title">
             <span className="ic">
@@ -174,7 +167,7 @@ export function History({
             </span>
             <h2>Plan de pagos</h2>
           </div>
-          <p className="small space-top">Cuota inicial de {pesos(INITIAL)}</p>
+          <p className="small space-top">Cuota inicial de {pesos(terms.initial)}</p>
           <h3 className="status-line">
             {totals.initialPaid && <CircleCheck />}
             {totals.initialPaid
@@ -182,10 +175,12 @@ export function History({
               : 'Faltan ' + pesos(totals.installments[0].remaining)}
           </h3>
           <p className="small space-top">
-            {COUNT} cuotas de {pesos(INSTALLMENT)}
+            {terms.installments} {terms.installments === 1 ? 'cuota' : 'cuotas'} de{' '}
+            {pesos(terms.installment)}
           </p>
           <h3 className="status-line">
-            {totals.completed} de {COUNT} cuotas cubiertas
+            {totals.completed} de {terms.installments}{' '}
+            {terms.installments === 1 ? 'cuota cubierta' : 'cuotas cubiertas'}
           </h3>
           <div className="segments">
             {totals.installments.slice(1).map((i) => (

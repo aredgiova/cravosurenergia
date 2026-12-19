@@ -1,9 +1,9 @@
 import type { Metadata } from 'next'
 import './globals.css'
 export const metadata: Metadata = {
-  title: 'La Castellana · Cravo Sur Energía',
+  title: 'Cravo Sur Energía · La Castellana en Yopal',
   description:
-    'Portal de propietarios de La Castellana, Yopal. Consulte su inversión en infraestructura eléctrica, sus pagos y los avances del proyecto.',
+    'Ingeniería eléctrica en Yopal, Casanare. Conozca la urbanización La Castellana, su entorno y el trabajo de Cravo Sur Energía.',
   icons: { icon: '/media/simbolo.svg' },
   robots: { index: false, follow: false },
 }

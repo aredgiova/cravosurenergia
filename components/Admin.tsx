@@ -7,7 +7,7 @@ import {
   CircleCheck,
   CircleAlert,
   ClipboardList,
-  Globe,
+  LockKeyhole,
   Link2,
   MailPlus,
   Megaphone,
@@ -694,8 +694,9 @@ function Updates({ data, save }: AdminProps) {
           onChange={() => setNotice(null)}
         >
           <p className={styles.caution}>
-            <Globe size={18} aria-hidden="true" /> Este anuncio será público. Incluya solo
-            información general del proyecto. Omita nombres, lotes, contactos y pagos individuales.
+            <LockKeyhole size={18} aria-hidden="true" /> Solo las personas con sesión iniciada
+            podrán leer este anuncio. Incluya solo información general del proyecto. Omita nombres,
+            lotes, contactos y pagos individuales.
           </p>
           <label>
             Etapa del proyecto
@@ -743,7 +744,7 @@ function Updates({ data, save }: AdminProps) {
       </section>
       {draft && (
         <Review
-          title="¿Publicar para todo el público?"
+          title="¿Publicar para todos los usuarios del portal?"
           action="Publicar avance"
           cancel={() => setDraft(null)}
           confirm={publish}

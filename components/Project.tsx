@@ -103,9 +103,9 @@ export function Project({ news }: { news: News[] }) {
             mejoras pueden favorecer la valorización de su lote. El valor comercial también depende
             del área, la ubicación y el mercado local.
           </p>
-          <a className="link left" href="/archivos/guia.pdf" download="Guia-La-Castellana.pdf">
+          <a className="link left" href="/documentos/la-castellana.pdf" download="La-Castellana.pdf">
             <FileText />
-            Descargar guía
+            Descargar presentación
           </a>
         </div>
       </section>

@@ -27,6 +27,18 @@ declare
   other int;
   relation_name text;
 begin
+  -- El plan de prueba es ficticio. El ensayo tampoco reemplaza un plan ya cargado.
+  insert into public.project_terms(id, initial, installment, installments)
+    values (1, 36000, 7300, 3) on conflict (id) do nothing;
+  begin
+    insert into public.project_terms(id, initial, installment, installments)
+      values (2, 10000, 1700, 5);
+    raise exception 'Se permitió más de un plan para el proyecto';
+  exception when check_violation then null;
+  end;
+  insert into public.project_updates(title, body, stage)
+    values ('Aviso interno de prueba', literal_body, 0) returning id into notice_id;
+
   -- El alta pública falla aunque un cliente declare ser administrador.
   begin
     insert into auth.users (id, aud, role, email, raw_user_meta_data, is_anonymous)
@@ -60,7 +72,9 @@ begin
   perform set_config('request.jwt.claim.sub', admin_id::text, true);
   perform set_config('request.jwt.claims', admin_mfa::text, true);
   set local role authenticated;
-  if auth.uid() is distinct from admin_id or private.is_admin() then
+  if auth.uid() is distinct from admin_id or private.is_admin()
+     or exists (select 1 from public.project_terms)
+     or exists (select 1 from public.project_updates) then
     raise exception 'Se esperaba una sesión sin privilegios antes de confirmar el correo';
   end if;
   begin
@@ -75,6 +89,15 @@ begin
      or not exists (select 1 from public.profiles where id = admin_id and is_admin) then
     raise exception 'No se crearon los permisos administrativos tras la verificación';
   end if;
+
+  -- La confirmación por sí sola no permite leer datos si falta el perfil del titular.
+  delete from public.profiles where id = admin_id;
+  set local role authenticated;
+  if exists (select 1 from public.project_terms) or exists (select 1 from public.project_updates) then
+    raise exception 'Una cuenta confirmada sin perfil obtuvo información del proyecto';
+  end if;
+  reset role;
+  update auth.users set email_confirmed_at = now() where id = admin_id;
 
   -- Sin segundo factor se conserva el perfil propio, pero no se permiten altas.
   perform set_config('request.jwt.claims', admin_claims::text, true);
@@ -96,6 +119,15 @@ begin
   -- El administrador con segundo factor usa los permisos reales de authenticated.
   perform set_config('request.jwt.claims', admin_mfa::text, true);
   if not private.is_admin() then raise exception 'No se reconoció la cuenta administradora'; end if;
+  if not exists (select 1 from public.project_terms where id = 1)
+     or not exists (select 1 from public.project_updates where id = notice_id) then
+    raise exception 'El administrador no puede leer la información del proyecto';
+  end if;
+  begin
+    update public.project_terms set initial = 999 where id = 1;
+    raise exception 'Se permitió al administrador modificar las condiciones desde el cliente';
+  exception when insufficient_privilege then null;
+  end;
   begin
     perform public.authorize_owner_invitation(admin_email);
     raise exception 'Se pudo invitar a un administrador como propietario';
@@ -165,7 +197,7 @@ begin
       returning id into new_id;
     lot_ids[i] := new_id;
     insert into public.payments (lot_id, paid_on, amount, reference)
-      values (lot_ids[i], today, 700000, prefix || '-' || i)
+      values (lot_ids[i], today, 7300, prefix || '-' || i)
       returning id into new_id;
     payment_ids[i] := new_id;
   end loop;
@@ -183,7 +215,7 @@ begin
   end if;
   begin
     insert into public.payments (lot_id, paid_on, amount, reference)
-      values (lot_ids[2], today, 700000, lower(prefix) || '-1');
+      values (lot_ids[2], today, 7300, lower(prefix) || '-1');
     raise exception 'Se aceptó la misma referencia activa en otro lote cambiando las mayúsculas';
   exception when unique_violation then null;
   end;
@@ -209,7 +241,7 @@ begin
   end;
   begin
     insert into public.payments (lot_id, paid_on, amount, reference)
-      values (lot_ids[1], today, 700000, prefix || '-MFA');
+      values (lot_ids[1], today, 7300, prefix || '-MFA');
     raise exception 'Se registró un abono sin segundo factor';
   exception when insufficient_privilege then null;
   end;
@@ -238,6 +270,15 @@ begin
        or exists (select 1 from public.lots where id = lot_ids[other])
        or exists (select 1 from public.payments where id = payment_ids[other]) then
       raise exception 'Aislamiento de lectura incorrecto para el propietario %', i;
+    end if;
+    if not exists (select 1 from public.project_terms where id = 1)
+       or not exists (select 1 from public.project_updates
+                      where id = notice_id and title = literal_title and body = literal_body) then
+      raise exception 'El titular % no pudo consultar las condiciones o el comunicado literal', i;
+    end if;
+    if has_table_privilege(current_user, 'public.project_terms', 'INSERT, UPDATE, DELETE, TRUNCATE')
+       or has_any_column_privilege(current_user, 'public.project_terms', 'INSERT, UPDATE') then
+      raise exception 'El titular % recibió permisos para alterar las condiciones', i;
     end if;
     begin
       perform public.authorize_owner_invitation(unknown_email);
@@ -273,13 +314,13 @@ begin
     end;
     begin
       insert into public.payments (lot_id, paid_on, amount, reference)
-        values (lot_ids[i], today, 700000, prefix || '-PROPIO');
+        values (lot_ids[i], today, 7300, prefix || '-PROPIO');
       raise exception 'Un propietario pudo registrar su propio abono';
     exception when insufficient_privilege then null;
     end;
     begin
       insert into public.payments (lot_id, paid_on, amount, reference)
-        values (lot_ids[other], today, 700000, prefix || '-X');
+        values (lot_ids[other], today, 7300, prefix || '-X');
       raise exception 'Un propietario pudo registrar abonos para otro usuario';
     exception when insufficient_privilege then null;
     end;
@@ -296,22 +337,17 @@ begin
     reset role;
   end loop;
 
-  -- Anon puede leer novedades públicas. Los registros privados no deben ser accesibles.
+  -- Sin autenticación tampoco se pueden consultar los avisos ni las condiciones.
   perform set_config('request.jwt.claim.sub', '', true);
   perform set_config('request.jwt.claims', '{"role":"anon"}', true);
   set local role anon;
-  if auth.uid() is not null or not exists (
-    select 1 from public.project_updates
-    where id = notice_id and title = literal_title and body = literal_body
-  ) then
-    raise exception 'La sesión anónima no pudo leer el texto literal del comunicado';
-  end if;
+  if auth.uid() is not null then raise exception 'La sesión anónima conserva una identidad'; end if;
   begin
     perform public.authorize_owner_invitation(unknown_email);
     raise exception 'Una sesión anónima pudo invitar a otra persona';
   exception when insufficient_privilege then null;
   end;
-  foreach relation_name in array array['profiles','lots','payments'] loop
+  foreach relation_name in array array['profiles','lots','payments','project_updates','project_terms'] loop
     begin
       execute format('select 1 from public.%I limit 0', relation_name);
       raise exception 'El rol anónimo obtuvo permisos de lectura en %', relation_name;
@@ -320,7 +356,7 @@ begin
   end loop;
   begin
     insert into public.payments (lot_id, paid_on, amount, reference)
-      values (lot_ids[1], today, 700000, prefix || '-ANON');
+      values (lot_ids[1], today, 7300, prefix || '-ANON');
     raise exception 'El rol anónimo pudo registrar un pago';
   exception when insufficient_privilege then null;
   end;
@@ -365,6 +401,9 @@ begin
   set local role authenticated;
   if private.is_admin() is not false or exists (select 1 from public.lots where id = any(lot_ids)) then
     raise exception 'Una cuenta suspendida conservó los permisos de administración';
+  end if;
+  if exists (select 1 from public.project_terms) or exists (select 1 from public.project_updates) then
+    raise exception 'Una cuenta suspendida conservó el acceso a los datos comunes del proyecto';
   end if;
   reset role;
   update auth.users set banned_until = now() - interval '1 minute' where id = admin_id;

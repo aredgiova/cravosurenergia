@@ -12,3 +12,5 @@ coverage/
 .openai/
 
 supabase/.temp/
+*.dwg
+*.dxf

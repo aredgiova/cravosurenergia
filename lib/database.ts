@@ -1,7 +1,7 @@
 import { createClient } from '../utils/supabase/client'
 import { configured } from '../utils/supabase/config'
 import type { AdminAction, PortalData, Profile, Lot } from './portal'
-import type { Payment } from './finance'
+import { planTotal, type Payment, type Terms } from './finance'
 
 export const db = typeof window !== 'undefined' && configured ? createClient() : null
 
@@ -29,12 +29,16 @@ async function all<T>(
 }
 
 export async function getPrivate(): Promise<Omit<PortalData, 'updates'>> {
-  const [profiles, lots, payments] = await Promise.all([
+  if (!db) throw new Error('Sin conexión.')
+  const [profiles, lots, payments, plan] = await Promise.all([
     all<Profile>('profiles', 'id,email,name,is_admin', 'email'),
     all<Lot>('lots', 'id,code,owner_id', 'code'),
     all<Payment>('payments', 'id,lot_id,amount,status,paid_on,reference', 'paid_on'),
+    db.from('project_terms').select('initial,installment,installments').eq('id', 1).single<Terms>(),
   ])
-  return { profiles, lots, payments }
+  if (plan.error) throw plan.error
+  planTotal(plan.data)
+  return { profiles, lots, payments, terms: plan.data }
 }
 
 export async function writeAdmin(a: AdminAction) {

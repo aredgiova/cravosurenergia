@@ -262,7 +262,7 @@ figcaption {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-main {
+.shell main {
   margin-left: var(--side);
   padding: 0 var(--pad);
 }
@@ -616,7 +616,7 @@ main {
 .example > svg:last-child {
   margin-left: auto;
 }
-footer {
+.shell footer {
   display: flex;
   gap: 16px;
   justify-content: space-between;
@@ -933,7 +933,7 @@ dialog::backdrop {
     background: transparent;
     border: 0;
   }
-  main {
+  .shell main {
     margin-left: 0;
     padding-bottom: calc(86px + env(safe-area-inset-bottom));
   }
@@ -1147,7 +1147,7 @@ dialog::backdrop {
   .profile-btn > svg {
     display: none;
   }
-  footer {
+  .shell footer {
     flex-wrap: wrap;
     gap: 3px;
   }
@@ -1222,7 +1222,7 @@ dialog::backdrop {
     background: white !important;
     font-size: 11pt;
   }
-  main {
+  .shell main {
     margin: 0;
     padding: 0;
   }
@@ -1290,7 +1290,7 @@ dialog::backdrop {
     padding: 7px;
     border-bottom: 1px solid #eee;
   }
-  footer {
+  .shell footer {
     margin-top: 14px;
   }
 }
@@ -1301,4 +1301,15 @@ dialog::backdrop {
     transition: none !important;
     animation: none !important;
   }
+}
+.opening,
+.session-alert {
+  text-align: center;
+  padding: 20px;
+  background: var(--pale);
+  color: var(--ink);
+}
+.session-alert {
+  background: #fff2db;
+  color: #6f3212;
 }

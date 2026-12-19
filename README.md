@@ -1,6 +1,6 @@
 # Cravo Sur Energía · La Castellana
 
-Portal de propietarios en español de Colombia. Next.js 16, App Router, React 19, TypeScript, CSS Modules y Supabase Auth con PostgreSQL. Next.js renderiza los comunicados públicos en el servidor. El navegador consulta el perfil, los lotes y los pagos con la sesión del usuario y las políticas de acceso por fila (RLS) de Supabase. El portal no recibe transferencias.
+Portal de propietarios en español de Colombia. Next.js 16, App Router, React 19, TypeScript, CSS Modules y Supabase Auth con PostgreSQL. La portada presenta la empresa y la urbanización. Solo después del inicio de sesión se consultan el perfil, los lotes, los pagos, las condiciones y los comunicados. Supabase controla las lecturas con políticas de acceso por fila (RLS). El portal no recibe transferencias.
 
 ## Despliegue en Vercel
 
@@ -8,18 +8,24 @@ Consulte [la guía de publicación](VERCEL.md) para revisar la integración con 
 
 ## Desarrollo
 
-Use Node 24 y npm. Ejecute `npm ci`, copie `.env.example` a `.env.local` y complete las dos variables con la URL y la clave **publishable** del proyecto. No use claves de servicio. Ejecute `npm run dev` y abra http://localhost:3000. La aplicación incluye un ejemplo con datos ficticios en memoria.
+Use Node 24 y npm. Ejecute `npm ci`, copie `.env.example` a `.env.local` y complete las dos variables con la URL y la clave **publishable** del proyecto. No use claves de servicio. Ejecute `npm run dev` y abra http://localhost:3000. Para pruebas de cuentas utilice una base aislada con datos ficticios.
 
 - `npm test` ejecuta las pruebas de cálculo, interfaz, renovación de sesión, invitaciones y segundo factor.
 - `npm run typecheck` comprueba TypeScript.
 - `npm run build` compila la aplicación con renderizado en servidor. Use `npm start` para ejecutarla localmente. Los cambios en variables públicas requieren una nueva compilación.
 - El archivo `tests/permissions.sql` verifica los permisos en una transacción con ROLLBACK. Ejecútelo como postgres en una base de pruebas con las migraciones aplicadas. La prueba puede avanzar la secuencia de auditoría.
 
+## Portada y plano
+
+La galería contiene imágenes ilustrativas. El esquema de `public/media/plano.svg` se basa en el plano urbanístico de abril de 2014 y omite las anotaciones y los identificadores de lotes. La vista satelital de Google Maps se centra en el sector aproximado. Antes de indicar un acceso o publicar coordenadas precisas, confirme el sistema de referencia y la entrada al predio.
+
+Mantenga el DWG original, los datos personales y las condiciones económicas fuera de Git y de los archivos públicos. Revise también el contenido y los metadatos de los PDF, las imágenes y los enlaces anteriores al reemplazarlos.
+
 ## Base de datos y autenticación
 
 El portal usa `@supabase/ssr` y cookies compartidas entre el navegador y el servidor. En Next.js 16, `proxy.ts` llama a `auth.getClaims()` y propaga las cookies renovadas a la página y a la respuesta del navegador. Todas las vistas usan la ruta raíz. Si agrega rutas con sesión, amplíe el `matcher` del proxy. Los clientes de servidor se crean para cada solicitud. La portada sigue disponible para visitantes sin sesión.
 
-Para una instalación independiente, aplique los archivos de `supabase/migrations` en orden cronológico en una base vacía. Despliegue la función `invitar-propietario` con comprobación de JWT y configure correo, plantilla, confirmación obligatoria y TOTP según [ACCESOS.md](ACCESOS.md). Desactive el registro público. La recuperación de contraseña usa PKCE y requiere el mismo navegador en que se solicitó el enlace.
+Para una instalación independiente, aplique los archivos de `supabase/migrations` en orden cronológico en una base vacía. En una sesión privada de administración de la base, cree la única fila de `public.project_terms` con `id = 1`, `initial` e `installment` en pesos enteros y `installments` con el número de cuotas acordado. El portal requiere esta configuración y nunca usa importes predeterminados. Despliegue la función `invitar-propietario` con comprobación de JWT y configure correo, plantilla, confirmación obligatoria y TOTP según [ACCESOS.md](ACCESOS.md). Desactive el registro público. La recuperación de contraseña usa PKCE y requiere el mismo navegador en que se solicitó el enlace.
 
 En una instalación independiente, antes de invitar al primer administrador, el operador debe reservar su correo verificado en un entorno privado. Ejemplo para una base nueva con una dirección ficticia.
 
@@ -35,6 +41,6 @@ El rol queda ligado al identificador de la cuenta al verificar el correo. La bas
 2. Administración comprueba la identidad y la titularidad por un medio independiente. Vincula cada lote al perfil correcto. El código de lote es único y el nombre que declara la persona no acredita titularidad.
 3. Administración registra fecha, valor entero en COP y referencia única del abono. El movimiento se crea en revisión. Se confirma únicamente al verificar el extracto. Para una corrección se anula el registro y se ingresa el dato correcto. La anulación es definitiva y queda auditada.
 4. El propietario puede cambiar de lote, ver el historial filtrado e imprimir el estado de cuenta con todos los movimientos del lote seleccionado. El reparto entre inicial y cuotas es una estimación. No se calculan mora ni vencimientos.
-5. Administración publica únicamente avances generales. La noticia más reciente determina la etapa mostrada. Los comunicados son públicos en Supabase. No incluya nombres, saldos o identificadores de propietarios.
+5. Administración publica únicamente avances generales. La noticia más reciente determina la etapa mostrada. Los comunicados son comunes a las cuentas verificadas del portal. No incluya nombres, saldos o identificadores de propietarios.
 
 El portal no sincroniza hojas de cálculo. Antes de invitar a los residentes, revise el envío de correos, el aviso de privacidad y los canales de atención.

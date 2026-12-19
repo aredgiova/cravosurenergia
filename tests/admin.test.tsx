@@ -2,6 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { Admin } from '../components/Admin'
+import { Estimate, History, Plan } from '../components/Investment'
+import { Documents, Help } from '../components/Resources'
 import { inviteOwner } from '../lib/invitations'
 import { emptyData } from '../lib/portal'
 
@@ -24,7 +26,7 @@ afterEach(() => {
 function setup() {
   const save = vi.fn()
   const profiles = [
-    { id: 'demo', email: 'existente@example.invalid', name: 'Ejemplo', is_admin: false },
+    { id: 'cuenta-prueba', email: 'existente@example.invalid', name: 'Ejemplo', is_admin: false },
   ]
   render(<Admin data={{ ...emptyData, profiles }} save={save} />)
   const panel = within(screen.getByRole('region', { name: 'Invitar propietario' }))
@@ -94,5 +96,64 @@ describe('Invitación de propietarios', () => {
     expect((await screen.findByRole('alert')).textContent).toMatch(/No se pudo enviar/)
     expect(screen.queryByRole('status')).toBeNull()
     expect(screen.getByRole('dialog')).toBeDefined()
+  })
+})
+
+describe('Información del portal con sesión iniciada', () => {
+  const terms = { initial: 34_000, installment: 9_000, installments: 4 }
+
+  it('el aviso de publicación especifica quién puede leer los comunicados', () => {
+    setup()
+    fireEvent.click(screen.getByRole('button', { name: 'Avances' }))
+    expect(screen.getByText(/Solo las personas con sesión iniciada/)).toBeDefined()
+  })
+
+  it('el plan y el simulador se ajustan a las condiciones de la sesión', () => {
+    render(
+      <>
+        <Plan terms={terms} onAccess={vi.fn()} />
+        <Estimate terms={terms} />
+      </>,
+    )
+    expect(screen.getByText('4 cuotas de')).toBeDefined()
+    const slider = screen.getByRole('slider')
+    expect(slider.getAttribute('max')).toBe('4')
+    expect(screen.getAllByText(/70\.000/)).toHaveLength(2)
+    fireEvent.change(slider, { target: { value: '2' } })
+    fireEvent.click(screen.getByRole('checkbox'))
+    expect(screen.getByText(/18\.000/)).toBeDefined()
+  })
+
+  it('el historial muestra solamente las cuotas del plan recibido', () => {
+    render(
+      <History
+        terms={terms}
+        payments={[]}
+        lot={{ id: 'a', code: 'PRUEBA', owner_id: 'test' }}
+        name="Titular"
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Ver detalle de cuotas' }))
+    expect(screen.getByText('Cuota 4')).toBeDefined()
+    expect(screen.queryByText('Cuota 5')).toBeNull()
+  })
+
+  it('la ayuda usa los términos de la sesión y no conserva el plan previo al cambiar', () => {
+    const { rerender } = render(<Help terms={terms} />)
+    expect(screen.getByText(/70\.000/)).toBeDefined()
+    rerender(<Help terms={{ initial: 20_000, installment: 6_000, installments: 2 }} />)
+    expect(screen.queryByText(/70\.000/)).toBeNull()
+    expect(screen.getByText(/32\.000/)).toBeDefined()
+  })
+
+  it('incluye únicamente los dos PDF generales en las rutas privadas', () => {
+    const { container } = render(<Documents />)
+    expect([...container.querySelectorAll('a[href]')].map((a) => a.getAttribute('href'))).toEqual([
+      '/documentos/la-castellana.pdf',
+      '/documentos/la-castellana.pdf',
+      '/documentos/cravo-sur.pdf',
+      '/documentos/cravo-sur.pdf',
+    ])
+    expect(screen.getAllByText('PDF · 1 página')).toHaveLength(2)
   })
 })
