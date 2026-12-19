@@ -3,7 +3,13 @@ import { configured } from '../utils/supabase/config'
 import type { AdminAction, PortalData, Profile, Lot } from './portal'
 import { planTotal, type Payment, type Terms } from './finance'
 
-export const db = typeof window !== 'undefined' && configured ? createClient() : null
+export let db: ReturnType<typeof createClient> | null = null
+
+// El cliente empieza a procesar el enlace de recuperación al crearse.
+// Se inicia en el mismo turno en que el portal registra el observador de Auth.
+export function startDatabase() {
+  if (typeof window !== 'undefined' && configured) db ??= createClient()
+}
 
 // El servidor aplica RLS. La paginación evita truncar el histórico al llegar al límite de PostgREST.
 async function all<T>(

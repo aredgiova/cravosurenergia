@@ -2,7 +2,7 @@
 
 import dynamic from 'next/dynamic'
 import { useState, useRef, useEffect } from 'react'
-import { db } from '../lib/database'
+import { db, startDatabase } from '../lib/database'
 import type { AuthMode } from './Auth'
 import Landing from './Landing'
 
@@ -65,6 +65,7 @@ export default function Portal() {
         setAuth('login')
       }
     }
+    startDatabase()
     resetView()
     window.addEventListener('hashchange', resetView)
     window.addEventListener('popstate', resetView)

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { cleanup, render, screen, fireEvent, waitFor, act, within } from '@testing-library/react'
 import Portal from '../components/Portal'
 import { getNews } from '../lib/news'
-import { getPrivate } from '../lib/database'
+import { getPrivate, startDatabase } from '../lib/database'
 import { confirmInvitation } from '../lib/activation'
 import { pesos, planTotal } from '../lib/finance'
 import type { PortalData } from '../lib/portal'
@@ -29,6 +29,7 @@ vi.mock('../components/Admin', () => ({
 vi.mock('../lib/activation', () => ({ confirmInvitation: vi.fn() }))
 vi.mock('../lib/database', () => ({
   db: { auth: api, from: rawQuery },
+  startDatabase: vi.fn(),
   getPrivate: vi.fn(),
   writeAdmin: vi.fn(),
 }))
@@ -425,6 +426,19 @@ describe('Portal de La Castellana', () => {
     expect((await modal.findByRole('alert')).textContent).toMatch(/ya venció/)
     expect(modal.queryByRole('button', { name: 'Confirmar mi ingreso' })).toBeNull()
     expect(confirmInvitation).toHaveBeenCalledOnce()
+  })
+  it('registra la recuperación al iniciar el cliente y mantiene el diálogo al restaurar la sesión', async () => {
+    window.history.replaceState(null, '', '/?code=ejemplo')
+    render(<Portal />)
+    const notify = api.onAuthStateChange.mock.calls[0][0]
+    expect(startDatabase).toHaveBeenCalledBefore(api.onAuthStateChange)
+    const session = { user: { id: 'a' } }
+    await act(async () => {
+      notify('PASSWORD_RECOVERY', session)
+      notify('INITIAL_SESSION', session)
+    })
+    await screen.findByRole('dialog', { name: 'Nueva contraseña' })
+    expect(screen.getByRole('button', { name: 'Guardar contraseña' })).toBeDefined()
   })
   it('la recuperación retorna a la raíz del dominio donde se inició', async () => {
     api.resetPasswordForEmail.mockResolvedValue({ error: null })
