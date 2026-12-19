@@ -1,0 +1,10 @@
+.env
+.env.*
+.git/
+.openai/
+.next/
+.vercel/
+out/
+node_modules/
+coverage/
+*.tsbuildinfo
