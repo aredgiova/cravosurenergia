@@ -1,0 +1,23 @@
+# La función verifica cada sesión contra Auth y comprueba el rol en PostgreSQL
+# antes de solicitar una invitación al servicio administrativo.
+[functions.invitar-propietario]
+verify_jwt = true
+
+[auth]
+site_url = "https://www.cravosurenergia.com/"
+additional_redirect_urls = ["https://www.cravosurenergia.com/"]
+enable_signup = false
+enable_anonymous_sign_ins = false
+minimum_password_length = 12
+
+[auth.email]
+enable_signup = false
+enable_confirmations = true
+
+[auth.mfa.totp]
+enroll_enabled = true
+verify_enabled = true
+
+[auth.email.template.invite]
+subject = "Cravo Sur Energía · Confirme su ingreso a La Castellana"
+content_path = "./supabase/templates/invite.html"

@@ -1,0 +1,41 @@
+.card {
+  width: min(100%, 34rem);
+  margin-inline: auto;
+  overflow-wrap: anywhere;
+}
+
+.card label {
+  display: grid;
+  gap: 7px;
+  font-weight: 650;
+  font-size: 0.94rem;
+}
+
+.card input,
+.card select {
+  min-width: 0;
+  width: 100%;
+  min-height: 48px;
+  font-size: 1rem;
+  border: 1px solid #bacfcb;
+  border-radius: 10px;
+  padding: 10px;
+  background: white;
+}
+
+.card input {
+  font-size: 1.3rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.4em;
+  text-align: center;
+}
+
+.qr {
+  width: min(100%, 248px);
+  height: auto;
+  margin-inline: auto;
+  padding: 12px;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}

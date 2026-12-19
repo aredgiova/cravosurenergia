@@ -1,4 +1,4 @@
--- Prueba funcional posterior a la migración 202612150001_portal.sql.
+-- Prueba funcional posterior a las migraciones de supabase/migrations.
 -- Ejecute todo el archivo como postgres en el editor SQL de un proyecto de prueba.
 -- ROLLBACK descarta las filas. La secuencia de auditoría puede avanzar.
 -- Un fallo interrumpe el bloque y revierte sus cambios. Si la sesión queda
@@ -9,51 +9,157 @@ do $test$
 declare
   admin_id uuid := gen_random_uuid();
   admin_email text := 'admin-' || admin_id || '@example.invalid';
+  admin_claims jsonb := jsonb_build_object('sub', admin_id, 'role', 'authenticated');
+  admin_mfa jsonb := admin_claims || '{"aal":"aal2"}'::jsonb;
+  admin_basic jsonb := admin_claims || '{"aal":"aal1"}'::jsonb;
   owners uuid[] := array[gen_random_uuid(), gen_random_uuid()];
+  owner_emails text[] := array['a-' || owners[1] || '@example.invalid', 'b-' || owners[2] || '@example.invalid'];
+  unknown_email text := 'externo-' || admin_id || '@example.invalid';
   lot_ids uuid[] := array[]::uuid[];
   payment_ids uuid[] := array[]::uuid[];
   new_id uuid;
   notice_id uuid;
   prefix text := 'PR-' || upper(left(replace(admin_id::text, '-', ''), 20));
+  literal_title text := $title$Avance de la calle D'Angelo y del sector "El Río"$title$;
+  literal_body text := $body$Revisión de iluminación (A & B), 25 % de la vía. ¡Gracias!$body$;
   today date := (now() at time zone 'America/Bogota')::date;
   i int;
   other int;
   relation_name text;
 begin
-  -- Ningún correo sin verificar puede crear un perfil o activar el acceso administrativo.
-  insert into private.admin_access (email) values (admin_email);
-  insert into auth.users (id, aud, role, email, email_confirmed_at, raw_user_meta_data, is_anonymous)
-  values
-    (admin_id, 'authenticated', 'authenticated', admin_email, null, '{}', false),
-    (owners[1], 'authenticated', 'authenticated', 'a-' || owners[1] || '@example.invalid', null, '{}', false),
-    (owners[2], 'authenticated', 'authenticated', 'b-' || owners[2] || '@example.invalid', now(), '{}', false);
+  -- El alta pública falla aunque un cliente declare ser administrador.
+  begin
+    insert into auth.users (id, aud, role, email, raw_user_meta_data, is_anonymous)
+    values (gen_random_uuid(), 'authenticated', 'authenticated', unknown_email, '{"is_admin":true}', false);
+    raise exception 'Se admitió un correo sin autorización';
+  exception when insufficient_privilege then null;
+  end;
 
+  -- La reserva tampoco basta. Una invitación debe estar completa al cerrar la transacción.
+  insert into private.admin_access (email) values (admin_email);
+  begin
+    insert into auth.users (id, aud, role, email, raw_user_meta_data, is_anonymous)
+    values (admin_id, 'authenticated', 'authenticated', admin_email, '{}', false);
+    set constraints auth.portal_invitation_only immediate;
+    raise exception 'La dirección reservada se pudo registrar sin invitación';
+  exception when insufficient_privilege then null;
+  end;
+
+  -- Auth asigna invited_at en un segundo paso dentro de la misma transacción.
+  insert into auth.users (id, aud, role, email, raw_user_meta_data, is_anonymous)
+  values (admin_id, 'authenticated', 'authenticated', admin_email, '{}', false);
+  update auth.users set invited_at = now() where id = admin_id;
+  set constraints auth.portal_invitation_only immediate;
+  set constraints auth.portal_invitation_only deferred;
   if exists (select 1 from private.admin_access where email = admin_email and user_id is not null)
-     or exists (select 1 from public.profiles where id in (admin_id, owners[1])) then
-    raise exception 'Un correo sin verificar quedó vinculado';
+     or exists (select 1 from public.profiles where id = admin_id) then
+    raise exception 'Un correo administrativo sin verificar quedó vinculado';
   end if;
 
   -- La sesión se simula con los mismos roles SQL y datos de identidad que usa auth.uid().
   perform set_config('request.jwt.claim.sub', admin_id::text, true);
-  perform set_config('request.jwt.claims', jsonb_build_object('sub', admin_id, 'role', 'authenticated')::text, true);
+  perform set_config('request.jwt.claims', admin_mfa::text, true);
   set local role authenticated;
   if auth.uid() is distinct from admin_id or private.is_admin() then
     raise exception 'Se esperaba una sesión sin privilegios antes de confirmar el correo';
   end if;
+  begin
+    perform public.authorize_owner_invitation(unknown_email);
+    raise exception 'Se autorizó una invitación desde una cuenta no confirmada';
+  exception when insufficient_privilege then null;
+  end;
   reset role;
 
-  update auth.users set email_confirmed_at = now() where id in (admin_id, owners[1]);
+  update auth.users set email_confirmed_at = now() where id = admin_id;
   if not exists (select 1 from private.admin_access where email = admin_email and user_id = admin_id)
-     or not exists (select 1 from public.profiles where id = admin_id and email = admin_email and is_admin)
-     or (select count(*) from public.profiles where id = any(owners) and not is_admin) <> 2 then
-    raise exception 'No se crearon los perfiles y permisos esperados tras la verificación';
+     or not exists (select 1 from public.profiles where id = admin_id and is_admin) then
+    raise exception 'No se crearon los permisos administrativos tras la verificación';
   end if;
 
-  -- El administrador usa los permisos reales de authenticated, sin privilegios de postgres.
+  -- Sin segundo factor se conserva el perfil propio, pero no se permiten altas.
+  perform set_config('request.jwt.claims', admin_claims::text, true);
   set local role authenticated;
-  if not private.is_admin() or (select count(*) from public.profiles where id = any(owners)) <> 2 then
+  if private.is_admin() is not false then
+    raise exception 'Se permitió acceso administrativo sin nivel de autenticación';
+  end if;
+  perform set_config('request.jwt.claims', admin_basic::text, true);
+  if private.is_admin() is not false
+     or not exists (select 1 from public.profiles where id = admin_id and is_admin) then
+    raise exception 'La sesión de primer factor debe acceder solo a su perfil';
+  end if;
+  begin
+    perform public.authorize_owner_invitation(unknown_email);
+    raise exception 'Se autorizó una invitación sin segundo factor';
+  exception when insufficient_privilege then null;
+  end;
+
+  -- El administrador con segundo factor usa los permisos reales de authenticated.
+  perform set_config('request.jwt.claims', admin_mfa::text, true);
+  if not private.is_admin() then raise exception 'No se reconoció la cuenta administradora'; end if;
+  begin
+    perform public.authorize_owner_invitation(admin_email);
+    raise exception 'Se pudo invitar a un administrador como propietario';
+  exception when unique_violation then null;
+  end;
+  begin
+    perform public.authorize_owner_invitation('correo sin dominio');
+    raise exception 'Se aceptó un destinatario sin dominio';
+  exception when invalid_parameter_value then null;
+  end;
+  for i in 1..2 loop
+    if public.authorize_owner_invitation(upper(owner_emails[i])) is not true then
+      raise exception 'El administrador no pudo autorizar al propietario %', i;
+    end if;
+    if public.authorize_owner_invitation(owner_emails[i]) is not false then
+      raise exception 'Faltó limitar los reenvíos inmediatos';
+    end if;
+  end loop;
+  reset role;
+  if (select count(*) from private.activity where actor=admin_id and entity='owner_invitations'
+      and event='AUTHORIZED') <> 2 then
+    raise exception 'La auditoría no refleja las autorizaciones de invitación';
+  end if;
+
+  -- Una autorización caducada tampoco permite iniciar un alta.
+  insert into private.owner_invitations(email, issued_by, issued_at)
+    values (unknown_email, admin_id, now() - interval '1 day');
+  begin
+    insert into auth.users (id, aud, role, email, invited_at, raw_user_meta_data, is_anonymous)
+    values (gen_random_uuid(), 'authenticated', 'authenticated', unknown_email, now(), '{}', false);
+    raise exception 'Se admitió una autorización caducada';
+  exception when insufficient_privilege then null;
+  end;
+  delete from private.owner_invitations where email = unknown_email;
+
+  begin
+    insert into auth.users (id, aud, role, email, raw_user_meta_data, is_anonymous)
+    values (owners[1], 'authenticated', 'authenticated', owner_emails[1], '{}', false);
+    set constraints auth.portal_invitation_only immediate;
+    raise exception 'El propietario pudo crear su cuenta sin la invitación de Auth';
+  exception when insufficient_privilege then null;
+  end;
+  for i in 1..2 loop
+    insert into auth.users (id, aud, role, email, raw_user_meta_data, is_anonymous)
+    values (owners[i], 'authenticated', 'authenticated', owner_emails[i], '{"is_admin":true}', false);
+    update auth.users set invited_at = now() where id = owners[i];
+  end loop;
+  set constraints auth.portal_invitation_only immediate;
+  if exists (select 1 from public.profiles where id = any(owners)) then
+    raise exception 'Se habilitó el perfil antes de verificar al invitado';
+  end if;
+  update auth.users set email_confirmed_at = now() where id = any(owners);
+  if (select count(*) from public.profiles where id = any(owners) and not is_admin) <> 2 then
+    raise exception 'No se crearon los propietarios sin privilegios al confirmar';
+  end if;
+  set local role authenticated;
+  if (select count(*) from public.profiles where id = any(owners)) <> 2 then
     raise exception 'El administrador no puede consultar a los propietarios';
   end if;
+  begin
+    perform public.authorize_owner_invitation(owner_emails[1]);
+    raise exception 'Se pudo volver a invitar a una cuenta ya confirmada';
+  exception when unique_violation then null;
+  end;
   for i in 1..2 loop
     insert into public.lots (code, owner_id) values (prefix || '-' || i, owners[i])
       returning id into new_id;
@@ -66,8 +172,9 @@ begin
   if (select count(*) from public.payments where id = any(payment_ids) and status = 'pending') <> 2 then
     raise exception 'Los abonos deben comenzar en revisión';
   end if;
+  -- Los caracteres de puntuación, comillas y signos se conservan como datos.
   insert into public.project_updates (title, body, stage)
-    values ('Aviso de prueba', 'Contenido de prueba para el portal.', 0)
+    values (literal_title, literal_body, 0)
     returning id into notice_id;
 
   update public.payments set status = 'confirmed' where id = payment_ids[1];
@@ -87,11 +194,41 @@ begin
   end;
   reset role;
 
-  -- Cada propietario ve exclusivamente sus datos entre los dos casos de prueba.
+  -- Una sesión administrativa sin segundo factor no accede a datos de otros titulares.
+  perform set_config('request.jwt.claims', admin_basic::text, true);
+  set local role authenticated;
+  if exists (select 1 from public.profiles where id = any(owners))
+     or exists (select 1 from public.lots where id = any(lot_ids))
+     or exists (select 1 from public.payments where id = any(payment_ids)) then
+    raise exception 'Se obtuvo información privada de terceros sin segundo factor';
+  end if;
+  begin
+    insert into public.lots (code, owner_id) values (prefix || '-MFA', owners[1]);
+    raise exception 'Se asignó un lote sin segundo factor';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    insert into public.payments (lot_id, paid_on, amount, reference)
+      values (lot_ids[1], today, 700000, prefix || '-MFA');
+    raise exception 'Se registró un abono sin segundo factor';
+  exception when insufficient_privilege then null;
+  end;
+  update public.payments set status = 'confirmed' where id = payment_ids[2];
+  if found then raise exception 'Se confirmó un abono sin segundo factor'; end if;
+  begin
+    insert into public.project_updates (title, body, stage) values (literal_title, literal_body, 1);
+    raise exception 'Se publicó un avance sin segundo factor';
+  exception when insufficient_privilege then null;
+  end;
+  reset role;
+
+  -- Cada propietario ve exclusivamente sus datos, con uno o dos factores.
   for i in 1..2 loop
     other := 3 - i;
     perform set_config('request.jwt.claim.sub', owners[i]::text, true);
-    perform set_config('request.jwt.claims', jsonb_build_object('sub', owners[i], 'role', 'authenticated')::text, true);
+    perform set_config('request.jwt.claims', jsonb_build_object(
+      'sub', owners[i], 'role', 'authenticated', 'aal', case when i = 1 then 'aal1' else 'aal2' end
+    )::text, true);
     set local role authenticated;
     if auth.uid() is distinct from owners[i] or private.is_admin()
        or not exists (select 1 from public.profiles where id = owners[i])
@@ -103,8 +240,41 @@ begin
       raise exception 'Aislamiento de lectura incorrecto para el propietario %', i;
     end if;
     begin
+      perform public.authorize_owner_invitation(unknown_email);
+      raise exception 'Un propietario pudo invitar a otra persona';
+    exception when insufficient_privilege then null;
+    end;
+    begin
+      insert into private.owner_invitations (email, issued_by) values (unknown_email, owners[i]);
+      raise exception 'Un propietario pudo escribir directamente en la lista de invitaciones';
+    exception when insufficient_privilege then null;
+    end;
+    begin
       insert into public.lots (code, owner_id) values (prefix || '-X', owners[i]);
       raise exception 'Un propietario pudo asignarse un lote';
+    exception when insufficient_privilege then null;
+    end;
+    begin
+      update public.profiles set is_admin = true where id = owners[i];
+      if found then raise exception 'Un propietario pudo cambiar su rol'; end if;
+    exception when insufficient_privilege then null;
+    end;
+    begin
+      insert into private.admin_access (email, user_id)
+        values ('titular-' || owners[i] || '@example.invalid', owners[i]);
+      raise exception 'Un propietario pudo editar la lista de administradores';
+    exception when insufficient_privilege then null;
+    end;
+    begin
+      insert into public.project_updates (title, body, stage)
+        values ('Aviso sin permiso', 'Comunicado ficticio de prueba.', 1);
+      raise exception 'Un propietario pudo publicar un avance';
+    exception when insufficient_privilege then null;
+    end;
+    begin
+      insert into public.payments (lot_id, paid_on, amount, reference)
+        values (lot_ids[i], today, 700000, prefix || '-PROPIO');
+      raise exception 'Un propietario pudo registrar su propio abono';
     exception when insufficient_privilege then null;
     end;
     begin
@@ -130,9 +300,17 @@ begin
   perform set_config('request.jwt.claim.sub', '', true);
   perform set_config('request.jwt.claims', '{"role":"anon"}', true);
   set local role anon;
-  if auth.uid() is not null or not exists (select 1 from public.project_updates where id = notice_id) then
-    raise exception 'La sesión anónima no puede consultar la novedad pública';
+  if auth.uid() is not null or not exists (
+    select 1 from public.project_updates
+    where id = notice_id and title = literal_title and body = literal_body
+  ) then
+    raise exception 'La sesión anónima no pudo leer el texto literal del comunicado';
   end if;
+  begin
+    perform public.authorize_owner_invitation(unknown_email);
+    raise exception 'Una sesión anónima pudo invitar a otra persona';
+  exception when insufficient_privilege then null;
+  end;
   foreach relation_name in array array['profiles','lots','payments'] loop
     begin
       execute format('select 1 from public.%I limit 0', relation_name);
@@ -149,7 +327,7 @@ begin
   reset role;
 
   perform set_config('request.jwt.claim.sub', admin_id::text, true);
-  perform set_config('request.jwt.claims', jsonb_build_object('sub', admin_id, 'role', 'authenticated')::text, true);
+  perform set_config('request.jwt.claims', admin_mfa::text, true);
   set local role authenticated;
   if not exists (select 1 from public.payments where id = payment_ids[1] and status = 'confirmed')
      or not exists (select 1 from public.payments where id = payment_ids[2] and status = 'pending') then
@@ -171,11 +349,33 @@ begin
     raise exception 'La auditoría no refleja el ciclo del abono';
   end if;
 
-  -- Si la cuenta pierde el correo autorizado, también pierde el permiso administrativo.
-  update auth.users set email = 'cambio-' || admin_id || '@example.invalid' where id = admin_id;
+  -- Tanto una cuenta de propietario como una administrativa conservan su correo autorizado.
+  begin
+    update auth.users set email = unknown_email where id = owners[1];
+    raise exception 'Un propietario pudo sustituir su correo de acceso';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    update auth.users set email = unknown_email where id = admin_id;
+    raise exception 'Una cuenta administradora pudo cambiar de correo';
+  exception when insufficient_privilege then null;
+  end;
+  -- Una suspensión bloquea los privilegios incluso con segundo factor.
+  update auth.users set banned_until = now() + interval '1 day' where id = admin_id;
+  set local role authenticated;
+  if private.is_admin() is not false or exists (select 1 from public.lots where id = any(lot_ids)) then
+    raise exception 'Una cuenta suspendida conservó los permisos de administración';
+  end if;
+  reset role;
+  update auth.users set banned_until = now() - interval '1 minute' where id = admin_id;
+  set local role authenticated;
+  if private.is_admin() is not true then raise exception 'La suspensión vencida sigue activa'; end if;
+  reset role;
+  -- La pérdida de la autorización se aplica incluso a una sesión previa.
+  delete from private.admin_access where user_id = admin_id;
   set local role authenticated;
   if private.is_admin() or exists (select 1 from public.lots where id = any(lot_ids)) then
-    raise exception 'La sesión conservó el acceso administrativo tras el cambio de correo';
+    raise exception 'La sesión conservó el acceso administrativo tras revocar el permiso';
   end if;
   reset role;
 end;

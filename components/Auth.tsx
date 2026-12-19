@@ -1,27 +1,47 @@
 'use client'
 import { useRef, useEffect, useState, type FormEvent } from 'react'
-import { X, Eye, EyeOff, MailCheck, KeyRound } from 'lucide-react'
+import { X, Eye, EyeOff, MailCheck, KeyRound, CircleCheck } from 'lucide-react'
 import { db } from '../lib/database'
+import { confirmInvitation } from '../lib/activation'
 
-export type AuthMode = 'login' | 'signup' | 'forgot' | 'reset' | 'change'
+export type AuthMode = 'login' | 'invite' | 'forgot' | 'reset' | 'change'
 const titles = {
   login: 'Ingresar a mi cuenta',
-  signup: 'Crear mi cuenta',
+  invite: 'Confirmar mi ingreso',
   forgot: 'Recuperar contraseña',
   reset: 'Nueva contraseña',
   change: 'Cambiar contraseña',
 }
 
-export function Auth({ mode, close }: { mode: AuthMode; close: () => void }) {
+const errors: Record<string, string> = {
+  email_not_confirmed: 'Confirme su correo antes de ingresar.',
+  invalid_credentials: 'El correo o la contraseña no coinciden.',
+  email_address_not_authorized:
+    'El envío de correos a esta dirección aún no está habilitado. Consulte con la administración.',
+  over_email_send_rate_limit:
+    'Se ha alcanzado el límite de correos. Espere antes de volver a intentarlo.',
+  same_password: 'Use una contraseña distinta de la actual.',
+  weak_password: 'Use una contraseña más larga con letras, símbolos y números.',
+}
+
+type AuthProps = {
+  mode: AuthMode
+  close: () => void
+  takeInvitation?: () => string | null
+}
+
+export function Auth({ mode, close, takeInvitation }: AuthProps) {
   const ref = useRef<HTMLDialogElement>(null)
   const [step, setStep] = useState(mode)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [name, setName] = useState('')
+  const [repeat, setRepeat] = useState('')
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [show, setShow] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [invalidInvitation, setInvalidInvitation] = useState(false)
+  const activating = step === 'invite'
   const setting = step === 'reset' || step === 'change'
   useEffect(() => {
     const dialog = ref.current!
@@ -34,12 +54,28 @@ export function Auth({ mode, close }: { mode: AuthMode; close: () => void }) {
     setStep(next)
     setError('')
     setPassword('')
+    setRepeat('')
     setMessage('')
     setShow(false)
+    setInvalidInvitation(false)
   }
   async function submit(e: FormEvent) {
     e.preventDefault()
-    if (!db || busy) return
+    if (!db || busy || invalidInvitation) return
+    if ((setting || activating) && password.length < 12) {
+      setError('Use al menos 12 caracteres.')
+      return
+    }
+    if ((setting || activating) && new TextEncoder().encode(password).length > 72) {
+      setError(
+        'Acorte la contraseña. El límite es de 72 bytes y algunos caracteres ocupan más de uno.',
+      )
+      return
+    }
+    if (activating && password !== repeat) {
+      setError('Las contraseñas no coinciden. Vuelva a escribirlas.')
+      return
+    }
     setError('')
     setBusy(true)
     const redirectTo = location.origin + '/'
@@ -49,24 +85,39 @@ export function Auth({ mode, close }: { mode: AuthMode; close: () => void }) {
         const { error } = await db.auth.signInWithPassword({ email: address, password })
         if (error) throw error
         close()
-      } else if (step === 'signup') {
-        if (name.trim().length < 2) {
-          setError('Escriba su nombre completo.')
+      } else if (activating) {
+        // El usuario pudo iniciar sesión en otra pestaña desde que abrió la invitación.
+        const { data, error } = await db.auth.getSession()
+        if (error) {
+          setError('No se pudo comprobar su sesión. Revise la conexión e intente de nuevo.')
           return
         }
-        const { data, error } = await db.auth.signUp({
-          email: address,
-          password,
-          options: { emailRedirectTo: redirectTo, data: { name: name.trim() } },
-        })
-        if (error) throw error
         if (data.session) {
-          close()
+          setInvalidInvitation(true)
+          setError('Hay una sesión abierta. Cierre sesión y vuelva a abrir la invitación.')
           return
         }
-        setMessage(
-          'Revise su correo y confirme el registro. Luego ingrese con su contraseña. Si ya tiene una cuenta, puede iniciar sesión o recuperar su contraseña.',
-        )
+        const tokenHash = takeInvitation?.()
+        if (!tokenHash) {
+          setInvalidInvitation(true)
+          setError('Abra el enlace de invitación que le facilitó la administración.')
+          return
+        }
+        try {
+          await confirmInvitation(tokenHash, password)
+          setMessage('Ya puede ingresar con su correo y contraseña.')
+        } catch (err) {
+          setInvalidInvitation(true)
+          setError(
+            err instanceof Error
+              ? err.message
+              : 'No se pudo confirmar el ingreso. Solicite ayuda a la administración.',
+          )
+        } finally {
+          setPassword('')
+          setRepeat('')
+          setShow(false)
+        }
       } else if (step === 'forgot') {
         const { error } = await db.auth.resetPasswordForEmail(address, { redirectTo })
         if (error) throw error
@@ -76,24 +127,14 @@ export function Auth({ mode, close }: { mode: AuthMode; close: () => void }) {
       } else {
         const { error } = await db.auth.updateUser({ password })
         if (error) throw error
+        setPassword('')
         setMessage('Su contraseña se actualizó correctamente.')
       }
     } catch (e) {
       const code = (e as { code?: string }).code
       setError(
-        code === 'email_not_confirmed'
-          ? 'Confirme su correo antes de ingresar.'
-          : code === 'invalid_credentials'
-            ? 'El correo o la contraseña no coinciden.'
-            : code === 'email_address_not_authorized'
-              ? 'El envío de correos a esta dirección aún no está habilitado. Consulte con la administración.'
-              : code === 'over_email_send_rate_limit'
-                ? 'Se ha alcanzado el límite de correos. Espere antes de volver a intentarlo.'
-                : code === 'same_password'
-                  ? 'Use una contraseña distinta de la actual.'
-                  : code === 'weak_password'
-                    ? 'Use una contraseña más larga con letras, símbolos y números.'
-                    : 'No se pudo completar la solicitud. Revise los datos y vuelva a intentarlo.',
+        (code && errors[code]) ||
+          'No se pudo completar la solicitud. Revise los datos y vuelva a intentarlo.',
       )
     } finally {
       setBusy(false)
@@ -103,26 +144,38 @@ export function Auth({ mode, close }: { mode: AuthMode; close: () => void }) {
     <dialog
       className="dialog auth"
       ref={ref}
-      onCancel={close}
+      onCancel={(e) => {
+        e.preventDefault()
+        if (!busy) close()
+      }}
       aria-labelledby="auth-title"
       onClick={(e) => {
-        if (e.target === ref.current) close()
+        if (!busy && e.target === ref.current) close()
       }}
     >
       <div className="modal-inner">
         <div className="row">
           <img src="/media/marca.svg" alt="Cravo Sur Energía" width="151" height="39" />
-          <button className="square" onClick={close} aria-label="Cerrar">
+          <button className="square" disabled={busy} onClick={close} aria-label="Cerrar">
             <X />
           </button>
         </div>
-        <h2 id="auth-title">{titles[step]}</h2>
+        <h2 id="auth-title">{activating && message ? 'Ingreso confirmado' : titles[step]}</h2>
         {message ? (
           <div className="stack success" role="status">
-            <MailCheck />
+            {activating ? <CircleCheck size={40} aria-hidden="true" /> : <MailCheck />}
             <p>{message}</p>
             <button className="btn" onClick={() => (setting ? close() : switchTo('login'))}>
-              {setting ? 'Listo' : 'Iniciar sesión'}
+              {setting ? 'Listo' : 'Ingresar'}
+            </button>
+          </div>
+        ) : invalidInvitation ? (
+          <div className="stack">
+            <p className="error" role="alert">
+              {error}
+            </p>
+            <button className="btn" onClick={close}>
+              Volver al portal
             </button>
           </div>
         ) : (
@@ -130,26 +183,13 @@ export function Auth({ mode, close }: { mode: AuthMode; close: () => void }) {
             <p>
               {step === 'login'
                 ? 'Consulte el saldo y los abonos de sus lotes.'
-                : step === 'signup'
-                  ? 'Después de verificar su correo, la administración podrá vincular su lote.'
+                : activating
+                  ? 'Elija una contraseña de al menos 12 caracteres para activar su acceso a Cravo Sur Energía.'
                   : step === 'forgot'
                     ? 'Le enviaremos un enlace para recuperar el acceso.'
-                    : 'Use al menos 10 caracteres y evite reutilizar contraseñas.'}
+                    : 'Use al menos 12 caracteres y evite reutilizar contraseñas.'}
             </p>
-            {step === 'signup' && (
-              <label>
-                Nombre completo
-                <input
-                  value={name}
-                  autoComplete="name"
-                  onChange={(e) => setName(e.target.value)}
-                  required
-                  maxLength={90}
-                  minLength={2}
-                />
-              </label>
-            )}
-            {!setting && (
+            {!setting && !activating && (
               <label>
                 Correo electrónico
                 <input
@@ -164,16 +204,16 @@ export function Auth({ mode, close }: { mode: AuthMode; close: () => void }) {
             )}
             {step !== 'forgot' && (
               <label>
-                {setting ? 'Nueva contraseña' : 'Contraseña'}
+                {step === 'login' ? 'Contraseña' : 'Nueva contraseña'}
                 <span className="password">
                   <input
                     type={show ? 'text' : 'password'}
                     required
                     autoComplete={step === 'login' ? 'current-password' : 'new-password'}
                     value={password}
-                    minLength={step === 'login' ? 1 : 10}
+                    minLength={step === 'login' ? 1 : 12}
                     placeholder={
-                      step === 'login' ? 'Ingrese su contraseña' : 'Mínimo 10 caracteres'
+                      step === 'login' ? 'Ingrese su contraseña' : 'Mínimo 12 caracteres'
                     }
                     onChange={(e) => setPassword(e.target.value)}
                   />
@@ -187,16 +227,28 @@ export function Auth({ mode, close }: { mode: AuthMode; close: () => void }) {
                 </span>
               </label>
             )}
+            {activating && (
+              <label>
+                Repetir contraseña
+                <input
+                  type="password"
+                  required
+                  minLength={12}
+                  autoComplete="new-password"
+                  value={repeat}
+                  onChange={(e) => setRepeat(e.target.value)}
+                />
+              </label>
+            )}
             {step === 'login' && (
-              <button className="link left" type="button" onClick={() => switchTo('forgot')}>
+              <button
+                className="link left"
+                type="button"
+                disabled={busy}
+                onClick={() => switchTo('forgot')}
+              >
                 Olvidé mi contraseña
               </button>
-            )}
-            {step === 'signup' && (
-              <p className="note">
-                La administración usará su nombre y correo para identificar la cuenta y verificar la
-                vinculación con su lote.
-              </p>
             )}
             {(!db || error) && (
               <p className="error" role="alert">
@@ -208,22 +260,29 @@ export function Auth({ mode, close }: { mode: AuthMode; close: () => void }) {
                 ? 'Un momento…'
                 : setting
                   ? 'Guardar contraseña'
-                  : step === 'signup'
-                    ? 'Crear cuenta'
+                  : activating
+                    ? 'Confirmar mi ingreso'
                     : step === 'forgot'
                       ? 'Enviar enlace'
                       : 'Ingresar'}
             </button>
-            {!setting && (
+            {step === 'forgot' && (
               <button
                 type="button"
                 className="link"
-                onClick={() => switchTo(step === 'login' ? 'signup' : 'login')}
+                disabled={busy}
+                onClick={() => switchTo('login')}
               >
-                {step === 'login' ? 'Crear una cuenta' : 'Volver al inicio de sesión'}
+                Volver al inicio de sesión
               </button>
             )}
-            {setting && (
+            {step === 'login' && (
+              <p className="note">
+                Solo la administración de Cravo Sur Energía puede crear cuentas. Si aún no tiene
+                acceso, solicite una invitación.
+              </p>
+            )}
+            {(setting || activating) && (
               <span className="note">
                 <KeyRound size={14} /> Solo para su cuenta personal
               </span>

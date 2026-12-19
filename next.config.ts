@@ -19,5 +19,6 @@ export default function nextConfig(phase: string): NextConfig {
     images: { unoptimized: true },
     trailingSlash: true,
     devIndicators: false,
+    poweredByHeader: false,
   }
 }

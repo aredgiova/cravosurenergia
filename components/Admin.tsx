@@ -9,12 +9,14 @@ import {
   ClipboardList,
   Globe,
   Link2,
+  MailPlus,
   Megaphone,
   ReceiptText,
   Search,
   UsersRound,
 } from 'lucide-react'
 import { dateLabel, pesos, type Payment } from '../lib/finance'
+import { inviteOwner } from '../lib/invitations'
 import { STAGES, type AdminAction, type PortalData } from '../lib/portal'
 import styles from './Admin.module.css'
 
@@ -117,6 +119,131 @@ function normalized(value: string) {
     .trim()
 }
 
+function InviteOwner({ profiles }: Pick<PortalData, 'profiles'>) {
+  const [name, setName] = useState('')
+  const [email, setEmail] = useState('')
+  const [verified, setVerified] = useState(false)
+  const [review, setReview] = useState(false)
+  const [notice, setNotice] = useState<Notice | null>(null)
+  const fullName = name.trim().replace(/\s+/g, ' ')
+  const address = email.trim().toLowerCase()
+  const known = profiles.some((profile) => profile.email.toLowerCase() === address)
+
+  function edit() {
+    setVerified(false)
+    setNotice(null)
+  }
+
+  function preview(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (review || !verified) return
+    if (fullName.length < 2 || fullName.length > 90 || !/\p{L}/u.test(fullName)) {
+      return setNotice({ error: true, text: 'Revise el nombre completo del propietario.' })
+    }
+    if (address.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) {
+      return setNotice({ error: true, text: 'Escriba un correo electrónico válido.' })
+    }
+    if (known) {
+      return setNotice({
+        error: true,
+        text: 'Este correo ya aparece en el directorio. Seleccione la cuenta para vincular el lote.',
+      })
+    }
+    setNotice(null)
+    setReview(true)
+  }
+
+  async function send() {
+    if (!review || !verified || known) throw new Error('Revise la cuenta antes de continuar.')
+    await inviteOwner(fullName, address)
+    setNotice({
+      error: false,
+      text:
+        'Invitación enviada a ' +
+        address +
+        '. Cuando confirme su ingreso, actualice el directorio para vincular el lote.',
+    })
+    setName('')
+    setEmail('')
+    setVerified(false)
+    setReview(false)
+  }
+
+  return (
+    <section className={styles.panel + ' ' + styles.invitation} aria-labelledby="invite-heading">
+      <h2 id="invite-heading">
+        <MailPlus size={21} aria-hidden="true" /> Invitar propietario
+      </h2>
+      <form className={styles.stack} onSubmit={preview}>
+        <fieldset className={styles.inviteFields} disabled={review}>
+          <label>
+            Nombre completo
+            <input
+              value={name}
+              required
+              minLength={2}
+              maxLength={90}
+              autoComplete="off"
+              onChange={(e) => {
+                setName(e.target.value)
+                edit()
+              }}
+            />
+          </label>
+          <label>
+            Correo electrónico
+            <input
+              type="email"
+              value={email}
+              required
+              maxLength={254}
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              onChange={(e) => {
+                setEmail(e.target.value)
+                edit()
+              }}
+            />
+          </label>
+        </fieldset>
+        <div className={styles.bar}>
+          <label className={styles.check}>
+            <input
+              type="checkbox"
+              required
+              disabled={review || !fullName || !address}
+              checked={verified}
+              onChange={(e) => setVerified(e.target.checked)}
+            />
+            Verifiqué la identidad, el correo y la titularidad del propietario.
+          </label>
+          <button type="submit" disabled={review || !verified} className={styles.primary}>
+            Revisar invitación
+          </button>
+        </div>
+        <Feedback notice={notice} />
+      </form>
+      {review && (
+        <Review
+          title="¿Enviar la invitación a esta persona?"
+          action="Enviar invitación"
+          cancel={() => setReview(false)}
+          confirm={send}
+        >
+          <div className={styles.detail}>
+            <strong>{fullName}</strong>
+            <p>{address}</p>
+          </div>
+          <p>
+            Compruebe el correo. Quien reciba la invitación podrá activar la cuenta de propietario.
+          </p>
+        </Review>
+      )}
+    </section>
+  )
+}
+
 function Owners({ data, save }: AdminProps) {
   const [search, setSearch] = useState('')
   const [ownerId, setOwnerId] = useState('')
@@ -180,6 +307,7 @@ function Owners({ data, save }: AdminProps) {
 
   return (
     <div className={styles.columns}>
+      <InviteOwner profiles={data.profiles} />
       <section className={styles.panel}>
         <h2>Directorio de cuentas</h2>
         <div className={styles.search}>
@@ -225,8 +353,8 @@ function Owners({ data, save }: AdminProps) {
         <h2>Vincular lote</h2>
         {!owner ? (
           <p className={styles.empty}>
-            Seleccione una cuenta del directorio. Si el propietario aún no tiene cuenta, solicítele
-            que se registre primero.
+            Seleccione una cuenta del directorio. Si es un nuevo propietario, invítelo primero.
+            Aparecerá en el directorio cuando confirme su ingreso.
           </p>
         ) : (
           <form onSubmit={link} className={styles.stack}>

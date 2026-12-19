@@ -74,3 +74,15 @@ describe('Sesión de Supabase en Next.js', () => {
     await cookies.setAll!([{ name: 'session', value: 'renovada', options: {} }], {})
   })
 })
+
+it('limita scripts y conexiones, evita marcos externos y genera una autorización distinta por página', async () => {
+  const a = await proxy(new NextRequest('https://portal.example/'))
+  const b = await proxy(new NextRequest('https://portal.example/'))
+  const policy = a.headers.get('Content-Security-Policy')
+  expect(policy).toMatch(/script-src 'self' 'nonce-[a-f0-9]+' 'strict-dynamic';/)
+  expect(policy).toContain("connect-src 'self' https://example.invalid")
+  expect(policy).toContain("frame-ancestors 'none'")
+  expect(policy).not.toEqual(b.headers.get('Content-Security-Policy'))
+  expect(a.headers.get('Referrer-Policy')).toBe('no-referrer')
+  expect(a.headers.get('Cache-Control')).toContain('no-store')
+})

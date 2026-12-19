@@ -31,9 +31,7 @@ npm start
 
 ## 2. Preparar los correos de acceso
 
-1. En el panel de Supabase, abra **Authentication → URL Configuration** y agregue `https://www.cravosurenergia.com/` a **Redirect URLs**. Mantenga las direcciones anteriores que sigan en uso. Cuando el dominio esté activo, use esa misma dirección como **Site URL**.
-2. Mantenga activas la autenticación por correo y la confirmación de correo obligatoria. Configure SMTP en **Authentication** con un remitente verificado. El envío predeterminado de Supabase se limita a miembros autorizados del equipo. Consulte la [guía de envío](https://supabase.com/docs/guides/auth/auth-smtp).
-3. El alta y la recuperación vuelven al origen que inició la solicitud. Abra el enlace en el mismo navegador y dispositivo. Si se prueba el acceso en una vista previa, autorice únicamente la URL exacta con barra final y retírela después. Evite comodines para dominios compartidos.
+Siga [la guía de acceso](ACCESOS.md) para configurar Supabase Auth, el proveedor SMTP, la plantilla de invitación y el segundo factor. El despliegue de Vercel solo publica la aplicación. Los cambios de la base de datos, la función de invitaciones y el envío de correo se gestionan en Supabase. El envío de invitaciones desde un navegador se limita al dominio principal.
 
 ## 3. Desplegar desde GitHub
 
@@ -45,6 +43,6 @@ npm start
 
 - Confirme que Vercel indique **Ready** y que el dominio sin `www` lleve al portal en HTTPS con `www`.
 - Compruebe la portada, la cuenta de ejemplo, las 14 cuotas y la descarga de los tres documentos en un celular.
-- Revise **Site URL**. Pruebe el [registro](https://www.cravosurenergia.com/#registro) de la cuenta administradora reservada. Verifique el correo y el acceso a Administración. No comparta la contraseña.
-- Con una cuenta externa autorizada, valide el registro, la recuperación de contraseña y el cierre de sesión. Compruebe que la cuenta no tenga permisos administrativos ni vea lotes ajenos.
+- Revise **Site URL** y active la cuenta administradora reservada mediante invitación. Verifique el acceso a [Administración](https://www.cravosurenergia.com/#administracion) con una aplicación de autenticación.
+- Con una cuenta externa autorizada, valide la invitación, la recuperación de contraseña y el cierre de sesión. Compruebe que la cuenta no tenga permisos administrativos ni vea lotes ajenos.
 - Revise el aviso de privacidad y los canales de atención antes de comunicar el enlace. Consulte [README.md](README.md) para vincular lotes y confirmar abonos.

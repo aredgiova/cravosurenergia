@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { configured, cookieOptions, supabaseKey, supabaseUrl } from './config'
 
 export async function updateSession(request: NextRequest) {
-  if (!configured) return NextResponse.next()
+  if (!configured) return NextResponse.next({ request })
 
   // Cada petición tiene su propio cliente. Supabase envía las cabeceras solo en la primera escritura.
   const pending: Parameters<SetAllCookies>[0] = []

@@ -147,6 +147,12 @@ const topics = [
     title: 'Acceso y seguridad',
     items: [
       {
+        question: '¿Cómo activo mi acceso al portal?',
+        answer:
+          'Solo la administración de Cravo Sur Energía puede crear su cuenta. Solicite su invitación, abra el enlace privado y elija una contraseña. Al ver «Ingreso confirmado», seleccione Ingresar y use su correo y contraseña. Si el enlace ya venció, solicite uno nuevo. Nunca lo comparta.',
+        keywords: 'registro invitación activar usuario contraseña ingreso correo',
+      },
+      {
         question: '¿Cómo ingreso a mi cuenta y por qué no veo mi lote?',
         answer:
           'Inicie sesión con el correo electrónico y la contraseña de su cuenta. Para consultar el saldo, la administración debe vincular el lote a ese correo. Si aún no aparece o ve un lote que no le corresponde, solicite a la administración que revise la vinculación. Nunca comparta su contraseña.',

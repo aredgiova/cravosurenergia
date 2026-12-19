@@ -31,6 +31,7 @@ import { Project, Milestones, Banner } from './Project'
 import { dateLabel } from '../lib/finance'
 
 const Admin = dynamic(() => import('./Admin').then((m) => m.Admin))
+const AdminMfa = dynamic(() => import('./AdminMfa').then((m) => m.AdminMfa))
 const Documents = dynamic(() => import('./Resources').then((m) => m.Documents))
 const Help = dynamic(() => import('./Resources').then((m) => m.Help))
 const Auth = dynamic(() => import('./Auth').then((m) => m.Auth))
@@ -70,6 +71,7 @@ export default function Portal({ initialNews }: { initialNews?: News[] }) {
   const [auth, setAuth] = useState<AuthMode | null>(null)
   const [demo, setDemo] = useState(false)
   const [id, setId] = useState('')
+  const [secondFactor, setSecondFactor] = useState(false)
   const [privateData, setPrivateData] = useState<Omit<PortalData, 'updates'>>(emptyData)
   const [news, setNews] = useState<News[]>(initialNews ?? [])
   const [lotId, setLotId] = useState('')
@@ -78,6 +80,10 @@ export default function Portal({ initialNews }: { initialNews?: News[] }) {
   const [loading, setLoading] = useState(false)
   const [sessionError, setSessionError] = useState('')
   const uid = useRef('')
+  const sessionReady = useRef(false)
+  const invitation = useRef<string | null>(null)
+  const latestInvitation = useRef(0)
+  const [invitationNumber, setInvitationNumber] = useState(0)
   const serial = useRef(0)
   const newsSerial = useRef(0)
   const mobileMenu = useRef<HTMLDialogElement>(null)
@@ -110,11 +116,20 @@ export default function Portal({ initialNews }: { initialNews?: News[] }) {
     try {
       const fresh = await getPrivate()
       if (request !== serial.current || uid.current !== userId) return
-      if (!fresh.profiles.some((p) => p.id === userId)) throw Error('Perfil pendiente')
+      const profile = fresh.profiles.find((p) => p.id === userId)
+      if (!profile) throw Error('Perfil pendiente')
+      // Este indicador solo controla la interfaz. PostgreSQL exige aal2 en cada operación.
+      const assurance = profile.is_admin
+        ? await db?.auth.mfa.getAuthenticatorAssuranceLevel()
+        : null
+      if (request !== serial.current || uid.current !== userId) return
+      if (assurance?.error) throw Error('No se pudo verificar el segundo factor')
+      setSecondFactor(assurance?.data?.currentLevel === 'aal2')
       setPrivateData(fresh)
       setProblem(false)
     } catch {
       if (request === serial.current) {
+        setSecondFactor(false)
         setPrivateData(emptyData)
         setProblem(true)
       }
@@ -125,6 +140,7 @@ export default function Portal({ initialNews }: { initialNews?: News[] }) {
   const clearAccount = useCallback(() => {
     serial.current++
     uid.current = ''
+    setSecondFactor(false)
     setId('')
     setPrivateData(emptyData)
     setLotId('')
@@ -133,9 +149,38 @@ export default function Portal({ initialNews }: { initialNews?: News[] }) {
     setLoading(false)
   }, [])
   useEffect(() => {
+    function openInvitation(signedIn: boolean) {
+      if (!invitation.current) return
+      if (signedIn) {
+        invitation.current = null
+        setAuth(null)
+        setSessionError('Hay una sesión abierta. Cierre sesión y vuelva a abrir la invitación.')
+        return
+      }
+      setDemo(false)
+      setSessionError('')
+      setInvitationNumber(++latestInvitation.current)
+      setAuth('invite')
+    }
+
     function resetView() {
-      if (!uid.current && location.hash === '#registro') setAuth('signup')
-      if (!uid.current && location.hash === '#ingresar') setAuth('login')
+      if (location.hash.startsWith('#activar=')) {
+        const token = location.hash.slice('#activar='.length)
+        history.replaceState(history.state, '', location.pathname + location.search)
+        invitation.current = null
+        setAuth(null)
+        if (!/^([a-f0-9]{56}|[a-f0-9]{64})$/i.test(token)) {
+          setSessionError('El enlace de invitación está incompleto. Pida otro a la administración.')
+        } else if (!db) {
+          setSessionError('No se pudo comprobar su sesión. Vuelva a abrir la invitación más tarde.')
+        } else {
+          invitation.current = token
+          if (sessionReady.current) openInvitation(!!uid.current)
+        }
+      } else if (!uid.current && ['#registro', '#ingresar'].includes(location.hash)) {
+        invitation.current = null
+        setAuth('login')
+      }
       setPage(pageFromLocation())
       setMenu(false)
     }
@@ -159,16 +204,35 @@ export default function Portal({ initialNews }: { initialNews?: News[] }) {
         history.replaceState(history.state, '', url.toString())
       }
       if (event === 'PASSWORD_RECOVERY') setAuth('reset')
-      if (event === 'INITIAL_SESSION' && session)
-        setAuth((mode) => (mode === 'login' || mode === 'signup' ? null : mode))
+      if (event === 'INITIAL_SESSION') {
+        sessionReady.current = true
+        if (session) setAuth((mode) => (mode === 'login' ? null : mode))
+        openInvitation(!!session)
+      } else if (session && invitation.current) {
+        openInvitation(true)
+      }
       if (event === 'SIGNED_OUT') {
+        setSessionError('')
         clearAccount()
         goto('resumen')
         return
       }
       if (!session) return
       const userId = session.user.id
-      if (uid.current === userId && event !== 'USER_UPDATED') return
+      if (uid.current === userId && event !== 'USER_UPDATED') {
+        if (
+          event === 'TOKEN_REFRESHED' ||
+          event === 'MFA_CHALLENGE_VERIFIED' ||
+          event === 'SIGNED_IN'
+        ) {
+          // En la pestaña que verifica el código, onVerified ya inicia la consulta.
+          const before = serial.current
+          setTimeout(() => {
+            if (active && uid.current === userId && before === serial.current) void refresh(userId)
+          }, 0)
+        }
+        return
+      }
       clearAccount()
       uid.current = userId
       setId(userId)
@@ -186,6 +250,7 @@ export default function Portal({ initialNews }: { initialNews?: News[] }) {
     }
     return () => {
       active = false
+      sessionReady.current = false
       sub?.data.subscription.unsubscribe()
       uid.current = ''
       serial.current++
@@ -232,7 +297,8 @@ export default function Portal({ initialNews }: { initialNews?: News[] }) {
     goto('resumen')
   }
   async function save(action: AdminAction) {
-    if (!admin || !uid.current) throw new Error('Inicie sesión como administrador.')
+    if (!admin || !secondFactor || !uid.current)
+      throw new Error('Verifique su acceso a Administración.')
     await writeAdmin(action)
     if (action.type === 'news') await refreshNews()
     else await refresh(uid.current)
@@ -292,12 +358,7 @@ export default function Portal({ initialNews }: { initialNews?: News[] }) {
               <LogOut />
               Cerrar sesión
             </button>
-          ) : (
-            <button className="nav-item" onClick={() => authOpen('signup')}>
-              <UserRound />
-              Crear cuenta
-            </button>
-          )}
+          ) : null}
         </div>
       </>
     )
@@ -370,20 +431,19 @@ export default function Portal({ initialNews }: { initialNews?: News[] }) {
                 )}
               </>
             ) : (
-              <>
-                <button className="link register" onClick={() => authOpen('signup')}>
-                  Crear cuenta
-                </button>
-                <button className="btn small-btn" onClick={() => authOpen()}>
-                  <LogIn />
-                  Ingresar
-                </button>
-              </>
+              <button className="btn small-btn" onClick={() => authOpen()}>
+                <LogIn />
+                Ingresar
+              </button>
             )}
           </div>
         </header>
         <div className="content">
-          {sessionError && <p className="error">{sessionError}</p>}
+          {sessionError && (
+            <p className="error" role="alert">
+              {sessionError}
+            </p>
+          )}
           {demo && (
             <div className="sample">
               <Eye size={19} />
@@ -525,9 +585,17 @@ export default function Portal({ initialNews }: { initialNews?: News[] }) {
           {current === 'proyecto' && <Project news={news} />}
           {current === 'documentos' && <Documents />}
           {current === 'ayuda' && <Help />}
-          {current === 'administracion' && admin && (
-            <Admin data={{ ...privateData, updates: news }} save={save} />
-          )}
+          {current === 'administracion' &&
+            admin &&
+            (secondFactor ? (
+              <Admin data={{ ...privateData, updates: news }} save={save} />
+            ) : (
+              <AdminMfa
+                onVerified={() => {
+                  if (uid.current === id) void refresh(id)
+                }}
+              />
+            ))}
           {current === 'cuenta' && (
             <section className="panel stack">
               {me ? (
@@ -573,9 +641,6 @@ export default function Portal({ initialNews }: { initialNews?: News[] }) {
                       <LockKeyhole />
                       Ingresar
                     </button>
-                    <button className="link" onClick={() => authOpen('signup')}>
-                      Crear cuenta
-                    </button>
                   </div>
                 </>
               )}
@@ -605,9 +670,16 @@ export default function Portal({ initialNews }: { initialNews?: News[] }) {
       </nav>
       {auth && (
         <Auth
-          key={auth}
+          key={auth === 'invite' ? 'invite-' + invitationNumber : auth}
           mode={auth}
+          takeInvitation={() => {
+            if (invitationNumber !== latestInvitation.current) return null
+            const token = invitation.current
+            invitation.current = null
+            return token
+          }}
           close={() => {
+            invitation.current = null
             setAuth(null)
             if (['#registro', '#ingresar'].includes(location.hash))
               history.replaceState(null, '', '#resumen')

@@ -6,7 +6,7 @@
     "dev": "next dev",
     "start": "next start",
     "build": "next build --webpack",
-    "test": "node --experimental-strip-types --test tests/finance.test.ts && vitest run tests/portal.test.tsx tests/supabase.test.ts",
+    "test": "node --experimental-strip-types --test tests/finance.test.ts && vitest run tests/*.test.tsx tests/supabase.test.ts tests/invitations.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "engines": {
