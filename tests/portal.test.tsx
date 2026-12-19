@@ -41,8 +41,8 @@ const owner = {
     { name: 'Titular privado', email: 'titular@example.invalid', is_admin: false, id: 'a' },
   ],
   lots: [
-    { code: 'PRIV-01', owner_id: 'a', id: '1' },
-    { code: 'PRIV-02', owner_id: 'a', id: '2' },
+    { code: 'PRIV-01', owner_id: 'a', id: '1', ownership_version: 1 },
+    { code: 'PRIV-02', owner_id: 'a', id: '2', ownership_version: 1 },
   ],
   payments: [
     {
@@ -106,6 +106,8 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
+  vi.restoreAllMocks()
   vi.clearAllMocks()
 })
 describe('Portal de La Castellana', () => {
@@ -238,6 +240,159 @@ describe('Portal de La Castellana', () => {
     expectPublicOnly()
   })
 
+  it('al volver al portal retira el lote desvinculado y pide elegir otro antes de mostrar su saldo', async () => {
+    render(<Portal />)
+    const notify = api.onAuthStateChange.mock.calls[0][0]
+    act(() => notify('INITIAL_SESSION', { user: { id: 'a' } }))
+    fireEvent.click(await screen.findByText('Ver mis pagos'))
+    expect(screen.getByText('ABONO-INTERNO')).toBeDefined()
+    expect(getPrivate).toHaveBeenCalledOnce()
+    vi.mocked(getPrivate).mockResolvedValue({
+      ...owner,
+      lots: [owner.lots[1]],
+      payments: [{ ...owner.payments[0], lot_id: '2', reference: 'ABONO-SEGUNDO' }],
+    })
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'))
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    expect(getPrivate).toHaveBeenCalledTimes(2)
+    expect(getNews).toHaveBeenCalledOnce()
+    expect(screen.getByText(/ya no está vinculado a su cuenta/)).toBeDefined()
+    expect(document.body.textContent).not.toMatch(
+      /PRIV-01|ABONO-INTERNO|ABONO-SEGUNDO|Saldo por pagar/,
+    )
+    const select = screen.getByRole('combobox') as HTMLSelectElement
+    expect(select.value).toBe('')
+    fireEvent.change(select, { target: { value: '2' } })
+    expect(screen.getByText('Lote PRIV-02')).toBeDefined()
+    expect(screen.getByText('ABONO-SEGUNDO')).toBeDefined()
+    expect(screen.queryByText(/ya no está vinculado/)).toBeNull()
+  })
+
+  it('el comprador ve fecha, valor y estado del abono anterior sin la referencia bancaria', async () => {
+    window.history.replaceState(null, '', '/#inversion')
+    vi.mocked(getPrivate).mockResolvedValueOnce({
+      ...owner,
+      payments: [{ ...owner.payments[0], reference: null }],
+    })
+    render(<Portal />)
+    const notify = api.onAuthStateChange.mock.calls[0][0]
+    act(() => notify('INITIAL_SESSION', { user: { id: 'a' } }))
+    const cell = await screen.findByText('Referencia reservada')
+    const row = cell.closest('tr')!
+    expect(row.cells[0].textContent).toBe('15 de marzo de 2026')
+    expect(row.cells[2].textContent).toBe(pesos(130))
+    expect(row.cells[3].textContent).toBe('Confirmado')
+    expect(screen.getByText(/se actualizan manualmente|carga los abonos manualmente/)).toBeDefined()
+    expect(document.body.textContent).not.toContain('ABONO-INTERNO')
+  })
+
+  it('la actualización manual retira el último lote y sus abonos sin duplicar la lectura al volver al foco', async () => {
+    window.history.replaceState(null, '', '/#inversion')
+    vi.mocked(getPrivate).mockResolvedValueOnce({ ...owner, lots: [owner.lots[0]] })
+    render(<Portal />)
+    const notify = api.onAuthStateChange.mock.calls[0][0]
+    act(() => notify('INITIAL_SESSION', { user: { id: 'a' } }))
+    await screen.findByText('ABONO-INTERNO')
+    let resolve!: (data: Awaited<ReturnType<typeof getPrivate>>) => void
+    vi.mocked(getPrivate).mockReturnValueOnce(
+      new Promise((done) => {
+        resolve = done
+      }),
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Actualizar información' }))
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'))
+      document.dispatchEvent(new Event('visibilitychange'))
+      resolve({ ...owner, lots: [], payments: [] })
+    })
+    expect(getPrivate).toHaveBeenCalledTimes(2)
+    expect(screen.getByText(/ya no está vinculado/)).toBeDefined()
+    expect(document.body.textContent).not.toMatch(/PRIV-01|ABONO-INTERNO|Saldo por pagar/)
+    expect(screen.queryByRole('button', { name: 'Imprimir estado de cuenta' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Mi cuenta' }))
+    expect(document.body.textContent).not.toContain('PRIV-01')
+    expect(screen.getByText(/No tiene lotes vinculados actualmente/)).toBeDefined()
+  })
+
+  it('revalida periódicamente solo en una pestaña visible y deja de hacerlo al salir', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    render(<Portal />)
+    const notify = api.onAuthStateChange.mock.calls[0][0]
+    act(() => notify('INITIAL_SESSION', { user: { id: 'a' } }))
+    await screen.findByText('Lote PRIV-01')
+    expect(getPrivate).toHaveBeenCalledOnce()
+    visibility.mockReturnValue('hidden')
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'))
+      window.dispatchEvent(new Event('focus'))
+      await vi.advanceTimersByTimeAsync(60_000)
+    })
+    expect(getPrivate).toHaveBeenCalledOnce()
+    visibility.mockReturnValue('visible')
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    expect(getPrivate).toHaveBeenCalledTimes(2)
+    vi.mocked(getPrivate).mockResolvedValue({ ...owner, lots: [], payments: [] })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000)
+    })
+    expect(getPrivate).toHaveBeenCalledTimes(3)
+    expect(screen.queryByText('Lote PRIV-01')).toBeNull()
+    expect(screen.getByText(/ya no está vinculado/)).toBeDefined()
+    expect(screen.queryByRole('combobox')).toBeNull()
+    act(() => notify('SIGNED_OUT', null))
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'))
+      await vi.advanceTimersByTimeAsync(60_000)
+    })
+    expect(getPrivate).toHaveBeenCalledTimes(3)
+    expectPublicOnly()
+  })
+
+  it('oculta la información si falla la comprobación y conserva la selección al reintentar', async () => {
+    render(<Portal />)
+    const notify = api.onAuthStateChange.mock.calls[0][0]
+    act(() => notify('INITIAL_SESSION', { user: { id: 'a' } }))
+    fireEvent.change(await screen.findByRole('combobox'), { target: { value: '2' } })
+    expect(screen.getByText('Lote PRIV-02')).toBeDefined()
+    vi.mocked(getPrivate).mockRejectedValueOnce(new Error('Sin conexión'))
+    window.dispatchEvent(new Event('focus'))
+    expect((await screen.findByRole('alert')).textContent).toMatch(/No se pudo verificar/)
+    expect(document.body.textContent).not.toMatch(
+      /PRIV-0|Saldo por pagar|Titular privado|Comunicado privado/,
+    )
+    fireEvent.click(screen.getByText('Reintentar'))
+    await screen.findByText('Lote PRIV-02')
+    expect(screen.queryByText('Lote PRIV-01')).toBeNull()
+  })
+
+  it('en Ayuda se encuentra cómo solicitar el cambio sin entregar la cuenta del titular', async () => {
+    window.history.replaceState(null, '', '/#ayuda')
+    render(<Portal />)
+    const notify = api.onAuthStateChange.mock.calls[0][0]
+    act(() => notify('INITIAL_SESSION', { user: { id: 'a' } }))
+    const search = await screen.findByRole('searchbox')
+    fireEvent.change(search, { target: { value: 'cambio de propietario' } })
+    const question = screen.getByText('¿Cómo solicito un cambio de titular del lote?')
+    fireEvent.click(question)
+    const answer = question.closest('details')?.textContent
+    expect(answer).toContain('Comuníquese con la administración')
+    expect(answer).toContain('Cada titular debe usar su propia cuenta')
+    expect(answer).toContain('No comparta su contraseña')
+    fireEvent.change(search, { target: { value: 'abonos anteriores' } })
+    const history = screen.getByText(/El historial de pagos se conserva con el lote/).textContent
+    expect(history).toContain('las fechas, los valores y el estado de los abonos anteriores')
+    expect(history).toContain('Las referencias bancarias del titular anterior permanecen privadas')
+    fireEvent.change(search, { target: { value: 'banco' } })
+    const manual = screen.getByText(/registra los abonos manualmente/).textContent
+    expect(manual).toContain('el pago puede tardar')
+    expect(manual).toContain('la fecha del abono en el banco')
+  })
+
   it('al cerrar sesión desaparecen los comunicados y no se recuperan con el historial', async () => {
     window.history.replaceState(null, '', '/#proyecto')
     render(<Portal />)
@@ -303,6 +458,7 @@ describe('Portal de La Castellana', () => {
     })
   })
   it('exige el segundo factor para mostrar el panel y vuelve a bloquearlo si baja el nivel de la sesión', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     window.history.replaceState(null, '', '/#administracion')
     vi.mocked(getPrivate).mockResolvedValue({
       profiles: [{ name: 'Operador', email: 'admin@example.invalid', is_admin: true, id: 'admin' }],
@@ -325,6 +481,14 @@ describe('Portal de La Castellana', () => {
     api.mfa.getAuthenticatorAssuranceLevel.mockResolvedValueOnce(second)
     fireEvent.click(verify)
     await screen.findByText('Acciones administrativas')
+    const previousCalls = vi.mocked(getPrivate).mock.calls.length
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'))
+      document.dispatchEvent(new Event('visibilitychange'))
+      await vi.advanceTimersByTimeAsync(60_000)
+    })
+    expect(getPrivate).toHaveBeenCalledTimes(previousCalls)
+    expect(screen.getByText('Acciones administrativas')).toBeDefined()
     act(() => notify('TOKEN_REFRESHED', session))
     await screen.findByText('Verificar código temporal')
     expect(screen.queryByText('Acciones administrativas')).toBeNull()

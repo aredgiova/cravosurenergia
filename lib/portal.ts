@@ -8,7 +8,15 @@ export const STAGES = [
   'Cierre del proyecto',
 ] as const
 export type Profile = { id: string; name: string; email: string; is_admin: boolean }
-export type Lot = { id: string; code: string; owner_id: string }
+export type Lot = { id: string; code: string; owner_id: string | null; ownership_version: number }
+export type OwnershipChange = {
+  lot_id: string
+  version: number
+  previous_owner_id: string | null
+  owner_id: string | null
+  changed_at: string
+  changed_by: string | null
+}
 export type News = { id: string; title: string; body: string; stage: number; created_at: string }
 export type PortalData = {
   profiles: Profile[]
@@ -18,7 +26,8 @@ export type PortalData = {
   terms: Terms | null
 }
 export type AdminAction =
-  | { type: 'lot'; owner_id: string; code: string }
+  | { type: 'lot'; owner_id: string | null; code: string }
+  | { type: 'assign'; lot_id: string; owner_id: string; expected_version: number }
   | { type: 'payment'; lot_id: string; amount: number; reference: string; paid_on: string }
   | { type: 'status'; id: string; status: 'confirmed' | 'void' }
   | { type: 'news'; stage: number; title: string; body: string }

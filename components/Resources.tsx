@@ -124,8 +124,14 @@ function getTopics(terms: Terms) {
         {
           question: '¿Qué hago si ya pagué y el saldo sigue igual?',
           answer:
-            'Revise el estado del abono en Mi inversión. Si falta un pago o encuentra una diferencia, conserve el comprobante y solicite una revisión a la administración. Tenga a mano la referencia del lote, la fecha, el valor y el número de la operación. Evite repetir el pago.',
+            'La administración revisa el extracto bancario y registra los abonos manualmente. Por eso el pago puede tardar en aparecer o en quedar confirmado. En Mi inversión verá la fecha del abono en el banco, aunque la administración lo registre días después. Si falta un pago, conserve el comprobante y solicite una revisión con el código del lote, la fecha, el valor y el número de operación. Evite repetir el pago.',
           keywords: 'soporte recibo error transferencia',
+        },
+        {
+          question: '¿Qué pasa con los abonos anteriores si cambia el titular?',
+          answer:
+            'El historial de pagos se conserva con el lote. En Mi inversión, el nuevo titular puede consultar las fechas, los valores y el estado de los abonos anteriores. Las referencias bancarias del titular anterior permanecen privadas. Los pagos confirmados siguen reduciendo el saldo del lote.',
+          keywords: 'traspaso venta comprador compra historial anterior',
         },
       ],
     },
@@ -143,6 +149,12 @@ function getTopics(terms: Terms) {
           answer:
             'Inicie sesión con el correo electrónico y la contraseña de su cuenta. Para consultar el saldo, la administración debe vincular el lote a ese correo. Si aún no aparece o ve un lote que no le corresponde, solicite a la administración que revise la vinculación. Nunca comparta su contraseña.',
           keywords: 'acceso registro entrar usuario clave email',
+        },
+        {
+          question: '¿Cómo solicito un cambio de titular del lote?',
+          answer:
+            'Comuníquese con la administración de Cravo Sur Energía. Indique el código del lote y solicite los requisitos para acreditar el cambio. Cada titular debe usar su propia cuenta. Si el nuevo titular aún no tiene acceso, debe solicitar una invitación a su correo. No comparta su contraseña ni su enlace de invitación. Una vez actualizado el vínculo, el titular anterior deja de ver ese lote y conserva el acceso a sus demás lotes.',
+          keywords: 'venta compra traspaso cesión cambio de propietario titularidad desvincular',
         },
         {
           question: 'Me enviaron otra cuenta bancaria. ¿Puedo transferir?',

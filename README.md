@@ -45,10 +45,11 @@ El rol queda ligado al identificador de la cuenta al verificar el correo. La bas
 
 ## Uso
 
-1. Administración valida al destinatario e invita al propietario en **Administración → Propietarios**. El propietario activa su cuenta con el enlace personal, crea su contraseña e inicia sesión. No ve abonos hasta tener lotes asignados.
-2. Administración comprueba la identidad y la titularidad por un medio independiente. Vincula cada lote al perfil correcto. El código de lote es único y el nombre que declara la persona no acredita titularidad.
-3. Administración registra fecha, valor entero en COP y referencia única del abono. El movimiento se crea en revisión. Se confirma únicamente al verificar el extracto. Para una corrección se anula el registro y se ingresa el dato correcto. La anulación es definitiva y queda auditada.
-4. El propietario puede cambiar de lote, ver el historial filtrado e imprimir el estado de cuenta con todos los movimientos del lote seleccionado. El reparto entre inicial y cuotas es una estimación. No se calculan mora ni vencimientos.
-5. Administración publica únicamente avances generales. La noticia más reciente determina la etapa mostrada. Los comunicados son comunes a las cuentas verificadas del portal. No incluya nombres, saldos o identificadores de propietarios.
+1. En **Administración → Lotes**, busque el código del plano. Si falta, elija **Nuevo lote → Revisar código → Registrar lote**. El código es único y permanente. Se puede registrar un lote antes de asignarle una cuenta.
+2. Compruebe identidad, documentos de titularidad y correo. Si la persona aún no tiene cuenta, invítela desde **Propietarios**. Una vez confirmado el correo, actualice el directorio y abra la ficha del lote. Elija **Asignar titular**, seleccione la cuenta y confirme. Una persona puede tener varios lotes.
+3. Para una venta, busque el mismo lote y elija **Cambiar titular**. Revise ambas cuentas y confirme. Solo se transfiere ese lote. Se conservan los movimientos y el saldo. Administración puede consultar **Historial de titulares** para ver cada cambio, su fecha y quién lo registró.
+4. En la ficha, abra **Ver pagos → Registrar pago**. Transcriba la fecha del abono en el banco, el valor entero en COP y la referencia única. La fecha de carga se guarda por separado. El portal no se sincroniza con el banco. En **Movimientos** confirme el abono únicamente al verificar el extracto. Solo los confirmados reducen el saldo. Para corregir un error, anule el registro e ingrese el dato correcto. La anulación es definitiva y queda auditada.
+5. El titular puede seleccionar un lote, filtrar el historial e imprimir su estado de cuenta. Ve fechas, valores y estados anteriores. Las referencias bancarias de titulares previos y las de abonos del día del traspaso quedan reservadas a administración, incluso si el registro se hace después. El reparto entre inicial y cuotas es una estimación. No se calculan mora ni vencimientos.
+6. Administración publica únicamente avances generales. La noticia más reciente determina la etapa mostrada. Los comunicados son comunes a las cuentas verificadas del portal. No incluya nombres, saldos o identificadores de propietarios.
 
 El portal no sincroniza hojas de cálculo. Antes de invitar a los residentes, revise el envío de correos, el aviso de privacidad y los canales de atención.

@@ -517,12 +517,6 @@
     margin-bottom: 15px;
   }
 }
-@container (width < 375px) {
-  .tabs {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-  }
-}
 @container (width < 480px) {
   .fields {
     grid-template-columns: 1fr;
@@ -547,5 +541,127 @@
   }
   .modal button {
     width: 100%;
+  }
+}
+
+.profileRow,
+.lotTotals {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-block: 14px;
+  border-top: 1px solid var(--line);
+}
+.profileRow:first-child {
+  border-top: 0;
+}
+.cardCode {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.cardCode svg,
+.lotButton svg {
+  color: var(--teal);
+}
+.admin .lotButton span span {
+  display: block;
+  color: var(--muted);
+  font-size: 14px;
+}
+.admin button.lotButton strong {
+  font-size: 16px;
+}
+.admin button.lotButton:not([aria-pressed='true']) {
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+}
+.lotDetail:focus {
+  outline: none;
+}
+.lotTotals {
+  padding: 0;
+  border-top: none;
+  gap: 14px 22px;
+  font-variant-numeric: tabular-nums;
+}
+.lotTotals > div {
+  flex: 1 1 130px;
+}
+.lotTotals p {
+  width: 100%;
+}
+.lotTotals strong {
+  display: block;
+  font-size: 18px;
+}
+.directory.candidates {
+  max-height: 218px;
+}
+.admin button.historyToggle {
+  border: 0;
+  justify-content: flex-start;
+  padding-inline: 2px;
+}
+.historyToggle[aria-expanded='true'] svg:last-child {
+  transform: rotate(90deg);
+}
+.timeline {
+  list-style: none;
+  padding: 0 0 0 10px;
+  max-height: 340px;
+  overflow-y: auto;
+}
+.timeline li {
+  position: relative;
+  padding: 0 4px 20px 20px;
+  border-left: 2px solid var(--line);
+}
+.timeline li::before {
+  position: absolute;
+  content: '';
+  left: -6px;
+  top: 6px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--teal);
+}
+.timeline p {
+  margin-top: 6px;
+}
+@container (min-width: 720px) {
+  .columns.lotColumns {
+    grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
+  }
+}
+@container (width < 785px) {
+  .tabs {
+    width: 100%;
+    overflow-x: auto;
+  }
+  .tabs button {
+    padding-inline: 7px;
+    font-size: 13px;
+    gap: 5px;
+  }
+}
+@container (width < 475px) {
+  .tabs {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+  .tabs button {
+    flex: 1 1 auto;
+    font-size: 12px;
+    padding-inline: 6px;
+    gap: 4px;
+    min-width: 54px;
+  }
+  .profileRow .actions {
+    justify-content: flex-start;
   }
 }

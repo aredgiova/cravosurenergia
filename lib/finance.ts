@@ -3,7 +3,7 @@ export type Payment = {
   lot_id: string
   paid_on: string
   amount: number
-  reference: string
+  reference: string | null
   status: 'pending' | 'confirmed' | 'void'
 }
 

@@ -29,6 +29,7 @@ function setup() {
     { id: 'cuenta-prueba', email: 'existente@example.invalid', name: 'Ejemplo', is_admin: false },
   ]
   render(<Admin data={{ ...emptyData, profiles }} save={save} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Propietarios' }))
   const panel = within(screen.getByRole('region', { name: 'Invitar propietario' }))
   const name = panel.getByLabelText('Nombre completo')
   const email = panel.getByLabelText('Correo electrónico')
@@ -129,7 +130,7 @@ describe('Información del portal con sesión iniciada', () => {
       <History
         terms={terms}
         payments={[]}
-        lot={{ id: 'a', code: 'PRUEBA', owner_id: 'test' }}
+        lot={{ id: 'a', code: 'PRUEBA', owner_id: 'test', ownership_version: 0 }}
         name="Titular"
       />,
     )

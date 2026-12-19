@@ -1,6 +1,6 @@
 import { createClient } from '../utils/supabase/client'
 import { configured } from '../utils/supabase/config'
-import type { AdminAction, PortalData, Profile, Lot } from './portal'
+import type { AdminAction, PortalData, Profile, Lot, OwnershipChange } from './portal'
 import { planTotal, type Payment, type Terms } from './finance'
 
 export let db: ReturnType<typeof createClient> | null = null
@@ -20,9 +20,11 @@ async function all<T>(
   if (!db) throw new Error('Sin conexión')
   const rows: T[] = []
   for (let start = 0; ; start += 500) {
-    const page = await db
-      .from(from)
-      .select(columns, { count: 'exact' })
+    const query =
+      from === 'payments'
+        ? db.rpc('lot_payments', {}, { get: true, count: 'exact' }).select(columns)
+        : db.from(from).select(columns, { count: 'exact' })
+    const page = await query
       .order(order, { ascending: from !== 'payments' })
       .order('id')
       .range(start, start + 499)
@@ -38,13 +40,35 @@ export async function getPrivate(): Promise<Omit<PortalData, 'updates'>> {
   if (!db) throw new Error('Sin conexión.')
   const [profiles, lots, payments, plan] = await Promise.all([
     all<Profile>('profiles', 'id,email,name,is_admin', 'email'),
-    all<Lot>('lots', 'id,code,owner_id', 'code'),
+    all<Lot>('lots', 'id,code,owner_id,ownership_version', 'code'),
     all<Payment>('payments', 'id,lot_id,amount,status,paid_on,reference', 'paid_on'),
     db.from('project_terms').select('initial,installment,installments').eq('id', 1).single<Terms>(),
   ])
   if (plan.error) throw plan.error
   planTotal(plan.data)
   return { profiles, lots, payments, terms: plan.data }
+}
+
+export async function getOwnershipHistory(
+  lotId: string,
+  signal: AbortSignal,
+): Promise<OwnershipChange[]> {
+  if (!db) throw new Error('Sin conexión.')
+  const records: OwnershipChange[] = []
+  for (let start = 0; ; start += 100) {
+    const { data, error, count } = await db
+      .from('lot_ownership_history')
+      .select('lot_id,version,previous_owner_id,owner_id,changed_at,changed_by', { count: 'exact' })
+      .eq('lot_id', lotId)
+      .order('version', { ascending: false })
+      .range(start, start + 99)
+      .abortSignal(signal)
+    if (error || !data || count === null || !data.length)
+      throw new Error('No se pudo consultar la titularidad.')
+    records.push(...data)
+    if (records.length >= count) return records
+    if (data.length < 100) throw new Error('Historial incompleto.')
+  }
 }
 
 export async function writeAdmin(a: AdminAction) {
@@ -57,6 +81,15 @@ export async function writeAdmin(a: AdminAction) {
         .insert({ code: a.code.trim().toUpperCase(), owner_id: a.owner_id })
         .select('id')
         .single()
+      break
+    case 'assign':
+      result = await db.rpc('assign_lot_owner', {
+        p_lot_id: a.lot_id,
+        p_owner_id: a.owner_id,
+        p_expected_version: a.expected_version,
+      })
+      if (!result.error && result.data !== a.lot_id)
+        throw new Error('Actualice la ficha para comprobar el titular.')
       break
     case 'payment':
       result = await db
@@ -88,10 +121,20 @@ export async function writeAdmin(a: AdminAction) {
       break
   }
   if (!result.error) return
+  if (result.error.code === '40001' || result.error.code === 'P0002')
+    throw new Error(
+      'La ficha del lote cambió. Cancele y actualice la información antes de volver a intentarlo.',
+    )
+  if (result.error.code === '42501')
+    throw new Error('Se requiere una sesión de administración vigente con segundo factor.')
+  if (result.error.code === '22023')
+    throw new Error(
+      'Elija una cuenta de propietario activa, verificada y diferente del titular actual.',
+    )
   if (result.error.code === '23505')
     throw new Error(
       a.type === 'lot'
-        ? 'Ese lote ya está vinculado.'
+        ? 'Ya existe un lote con ese código. Búsquelo en Lotes para consultar su ficha.'
         : 'Ya existe un pago activo con esa referencia.',
     )
   if (result.error.code === '23514')

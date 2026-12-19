@@ -1,15 +1,13 @@
 'use client'
 
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import {
   Ban,
   Check,
-  CircleCheck,
-  CircleAlert,
+  LandPlot,
   ClipboardList,
   Inbox,
   LockKeyhole,
-  Link2,
   MailPlus,
   Megaphone,
   ReceiptText,
@@ -20,107 +18,20 @@ import { dateLabel, pesos, type Payment } from '../lib/finance'
 import { inviteOwner } from '../lib/invitations'
 import { STAGES, type AdminAction, type PortalData } from '../lib/portal'
 import { AdminInbox } from './AdminInbox'
+import { AdminLots } from './AdminLots'
+import { Feedback, Review, message, normalized, type Notice } from './AdminShared'
 import styles from './Admin.module.css'
 
 type AdminProps = { data: PortalData; save: (action: AdminAction) => Promise<void> }
-type Notice = { error: boolean; text: string }
 type StatusChange = { payment: Payment; status: 'void' | 'confirmed' }
 const tabs = [
+  { label: 'Lotes', icon: LandPlot },
   { label: 'Propietarios', icon: UsersRound },
   { label: 'Pagos', icon: ReceiptText },
   { label: 'Avances', icon: Megaphone },
   { label: 'Consultas', icon: Inbox },
-]
+] as const
 const statusLabels = { pending: 'En revisión', confirmed: 'Confirmado', void: 'Anulado' }
-
-function Feedback({ notice }: { notice: Notice | null }) {
-  if (!notice) return null
-  const Icon = notice.error ? CircleAlert : CircleCheck
-  return (
-    <p
-      className={notice.error ? styles.error : styles.success}
-      role={notice.error ? 'alert' : 'status'}
-    >
-      <Icon size={18} aria-hidden="true" /> {notice.text}
-    </p>
-  )
-}
-
-function Review({
-  title,
-  action,
-  cancel,
-  confirm,
-  children,
-  danger = false,
-}: {
-  title: string
-  action: string
-  cancel: () => void
-  confirm: () => Promise<void>
-  children: ReactNode
-  danger?: boolean
-}) {
-  const modal = useRef<HTMLDialogElement>(null)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<Notice | null>(null)
-  useEffect(() => {
-    const el = modal.current!
-    el.showModal()
-    return () => el.close()
-  }, [])
-
-  async function handleConfirm() {
-    if (busy) return
-    setBusy(true)
-    try {
-      await confirm()
-    } catch (err) {
-      setError({ error: true, text: message(err) })
-      setBusy(false)
-    }
-  }
-  return (
-    <dialog
-      ref={modal}
-      className={styles.modal}
-      aria-labelledby="admin-review"
-      onCancel={(e) => {
-        e.preventDefault()
-        if (!busy) cancel()
-      }}
-    >
-      <h3 id="admin-review">{title}</h3>
-      {children}
-      <Feedback notice={error} />
-      <div className={styles.actions}>
-        <button type="button" disabled={busy} onClick={cancel}>
-          Cancelar
-        </button>
-        <button
-          type="button"
-          disabled={busy}
-          className={danger ? styles.destructive : styles.primary}
-          onClick={handleConfirm}
-        >
-          {busy ? 'Guardando…' : action}
-        </button>
-      </div>
-    </dialog>
-  )
-}
-
-function message(error: unknown) {
-  return error instanceof Error ? error.message : 'No se pudo guardar. Intente nuevamente.'
-}
-
-function normalized(value: string) {
-  return value
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .trim()
-}
 
 function InviteOwner({ profiles }: Pick<PortalData, 'profiles'>) {
   const [name, setName] = useState('')
@@ -149,7 +60,7 @@ function InviteOwner({ profiles }: Pick<PortalData, 'profiles'>) {
     if (known) {
       return setNotice({
         error: true,
-        text: 'Este correo ya aparece en el directorio. Seleccione la cuenta para vincular el lote.',
+        text: 'Este correo ya aparece en el directorio. Seleccione su lote en Lotes para asignar la cuenta.',
       })
     }
     setNotice(null)
@@ -164,7 +75,7 @@ function InviteOwner({ profiles }: Pick<PortalData, 'profiles'>) {
       text:
         'Invitación enviada a ' +
         address +
-        '. Cuando confirme su ingreso, actualice el directorio para vincular el lote.',
+        '. Cuando confirme su ingreso, actualice el directorio y asigne su cuenta desde Lotes.',
     })
     setName('')
     setEmail('')
@@ -247,72 +158,32 @@ function InviteOwner({ profiles }: Pick<PortalData, 'profiles'>) {
   )
 }
 
-function Owners({ data, save }: AdminProps) {
+function Owners({ data, viewLot }: { data: PortalData; viewLot: (code: string) => void }) {
   const [search, setSearch] = useState('')
-  const [ownerId, setOwnerId] = useState('')
-  const [code, setCode] = useState('')
-  const [verified, setVerified] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [notice, setNotice] = useState<Notice | null>(null)
   const query = normalized(search)
   const byOwner = new Map<string, string[]>()
   for (const lot of data.lots) {
+    if (!lot.owner_id) continue
     const codes = byOwner.get(lot.owner_id) ?? []
     codes.push(lot.code)
     byOwner.set(lot.owner_id, codes)
   }
-  const profiles = data.profiles.filter((profile) =>
-    [profile.name, profile.email, ...(byOwner.get(profile.id) ?? [])].some((value) =>
-      normalized(value).includes(query),
-    ),
+  const profiles = data.profiles.filter(
+    (profile) =>
+      !profile.is_admin &&
+      [profile.name, profile.email, ...(byOwner.get(profile.id) ?? [])].some((value) =>
+        normalized(value).includes(query),
+      ),
   )
-  const owner = profiles.find((profile) => profile.id === ownerId)
-  const existing = byOwner.get(ownerId) ?? []
-
-  function select(id: string) {
-    setOwnerId(id)
-    setCode('')
-    setVerified(false)
-    setNotice(null)
-  }
-
-  async function link(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!owner || !verified || busy) return
-    if (!/^[A-Z0-9][A-Z0-9-]{0,31}$/.test(code)) {
-      return setNotice({
-        error: true,
-        text: 'Use letras de la A a la Z, números y guiones. Empiece con una letra o un número.',
-      })
-    }
-    if (data.lots.some((lot) => lot.code.toUpperCase() === code)) {
-      return setNotice({
-        error: true,
-        text: 'Este lote ya está vinculado. Revise el código y la titularidad.',
-      })
-    }
-    setBusy(true)
-    setNotice(null)
-    try {
-      await save({ type: 'lot', owner_id: owner.id, code })
-      setNotice({
-        error: false,
-        text: 'Lote ' + code + ' vinculado. Puede vincular otro a esta cuenta.',
-      })
-      setCode('')
-      setVerified(false)
-    } catch (err) {
-      setNotice({ error: true, text: message(err) })
-    } finally {
-      setBusy(false)
-    }
-  }
-
   return (
-    <div className={styles.columns}>
+    <div className={styles.stack}>
       <InviteOwner profiles={data.profiles} />
       <section className={styles.panel}>
         <h2>Directorio de cuentas</h2>
+        <p>
+          Las cuentas aparecen al confirmar el correo. La asignación y los cambios de titular se
+          realizan en Lotes.
+        </p>
         <div className={styles.search}>
           <Search aria-hidden="true" size={18} />
           <input
@@ -320,97 +191,39 @@ function Owners({ data, save }: AdminProps) {
             placeholder="Nombre, correo o lote"
             aria-label="Buscar por nombre, correo o lote"
             value={search}
-            disabled={busy}
-            onChange={(e) => {
-              setSearch(e.target.value)
-              select('')
-            }}
+            onChange={(e) => setSearch(e.target.value)}
           />
         </div>
         <div className={styles.directory}>
           {profiles.map((profile) => (
-            <button
-              key={profile.id}
-              className={styles.person}
-              type="button"
-              disabled={busy}
-              onClick={() => select(profile.id)}
-              aria-pressed={ownerId === profile.id}
-            >
-              <span>
-                <strong>{profile.name || profile.email}</strong>
-                {profile.name && <small>{profile.email}</small>}
-                <small>{byOwner.get(profile.id)?.join(' · ') || 'Sin lotes vinculados'}</small>
-              </span>
-              {ownerId === profile.id && <CircleCheck size={20} aria-hidden="true" />}
-            </button>
+            <div key={profile.id} className={styles.profileRow}>
+              <div>
+                <strong>{profile.name}</strong>
+                <small>{profile.email}</small>
+              </div>
+              <div className={styles.actions}>
+                {byOwner.get(profile.id)?.map((code) => (
+                  <button key={code} type="button" onClick={() => viewLot(code)}>
+                    <LandPlot size={16} /> Lote {code}
+                  </button>
+                )) ?? <small>Sin lotes asignados</small>}
+              </div>
+            </div>
           ))}
           {!profiles.length && (
             <p className={styles.empty}>
-              {query ? 'No hay coincidencias.' : 'Aún no hay cuentas registradas.'}
+              {query ? 'No hay coincidencias.' : 'Aún no hay propietarios con cuenta confirmada.'}
             </p>
           )}
         </div>
-      </section>
-      <section className={styles.panel}>
-        <h2>Vincular lote</h2>
-        {!owner ? (
-          <p className={styles.empty}>
-            Seleccione una cuenta del directorio. Si es un nuevo propietario, invítelo primero.
-            Aparecerá en el directorio cuando confirme su ingreso.
-          </p>
-        ) : (
-          <form onSubmit={link} className={styles.stack}>
-            <div className={styles.detail}>
-              <strong>{owner.name || owner.email}</strong>
-              {owner.name && <small>{owner.email}</small>}
-              <p>
-                {existing.length
-                  ? 'Lotes vinculados · ' + existing.join(' · ')
-                  : 'Sin lotes vinculados'}
-              </p>
-            </div>
-            <label>
-              Código de lote
-              <input
-                value={code}
-                autoComplete="off"
-                required
-                maxLength={32}
-                disabled={busy}
-                placeholder="Código según el documento"
-                onChange={(e) => {
-                  setCode(e.target.value.toUpperCase())
-                  setVerified(false)
-                  setNotice(null)
-                }}
-              />
-            </label>
-            <label className={styles.check}>
-              <input
-                type="checkbox"
-                required
-                disabled={busy || !code}
-                checked={verified}
-                onChange={(e) => setVerified(e.target.checked)}
-              />
-              Verifiqué la identidad, el correo y la titularidad de este lote con los documentos del
-              propietario.
-            </label>
-            <button className={styles.primary} disabled={busy || !verified || !code} type="submit">
-              <Link2 size={17} aria-hidden="true" /> {busy ? 'Vinculando…' : 'Vincular lote'}
-            </button>
-            <Feedback notice={notice} />
-          </form>
-        )}
       </section>
     </div>
   )
 }
 
-function Payments({ data, save }: AdminProps) {
-  const [lot, setLot] = useState('')
-  const [filterLot, setFilterLot] = useState('')
+function Payments({ data, save, initialLot }: AdminProps & { initialLot: string }) {
+  const [lot, setLot] = useState(initialLot)
+  const [filterLot, setFilterLot] = useState(initialLot)
   const [status, setStatus] = useState('')
   const [change, setChange] = useState<StatusChange | null>(null)
   const [notice, setNotice] = useState<Notice | null>(null)
@@ -490,16 +303,28 @@ function Payments({ data, save }: AdminProps) {
     <div className={styles.stack}>
       <section className={styles.panel}>
         <h2>Registrar pago</h2>
+        <p>
+          Transcriba el abono del extracto bancario. Use la fecha en que se hizo el pago, aunque lo
+          registre hoy. El portal no se sincroniza con el banco.
+        </p>
         {!data.lots.length ? (
           <p className={styles.empty}>
-            Vincule un lote en Propietarios para registrar el primer pago.
+            Registre un lote en Lotes antes de ingresar el primer pago.
           </p>
         ) : (
           <form className={styles.stack} onSubmit={register} onChange={() => setNotice(null)}>
             <fieldset disabled={busy} className={styles.fields}>
               <label>
                 Lote
-                <select value={lot} onChange={(e) => setLot(e.target.value)} required>
+                <select
+                  value={lot}
+                  onChange={(e) => {
+                    setLot(e.target.value)
+                    setFilterLot(e.target.value)
+                    setStatus('')
+                  }}
+                  required
+                >
                   <option value="">Elija un lote</option>
                   {options}
                 </select>
@@ -523,13 +348,22 @@ function Payments({ data, save }: AdminProps) {
                 <input name="reference" required maxLength={60} autoComplete="off" />
               </label>
             </fieldset>
+            {lot && !owner && (
+              <p className={styles.caution}>
+                El lote {lots.get(lot)} está sin titular. Revise el código antes de registrar el
+                pago.
+              </p>
+            )}
             {owner && (
               <p className={styles.detail}>
                 Titular del lote {lots.get(lot)} · {owner.name} · {owner.email}
               </p>
             )}
             <div className={styles.bar}>
-              <p>El pago quedará en revisión hasta que lo concilie con el extracto.</p>
+              <p>
+                El abono aparecerá en revisión. Confírmelo en Movimientos una vez verificado el
+                extracto.
+              </p>
               <button type="submit" disabled={busy} className={styles.primary}>
                 <ClipboardList size={18} aria-hidden="true" />
                 {busy ? 'Registrando…' : 'Registrar pago'}
@@ -768,27 +602,49 @@ function Updates({ data, save }: AdminProps) {
 }
 
 export function Admin(props: AdminProps) {
-  const [section, setSection] = useState(0)
+  const [section, setSection] = useState<(typeof tabs)[number]['label']>('Lotes')
+  const [selectedCode, setSelectedCode] = useState('')
+  const [paymentLot, setPaymentLot] = useState('')
   return (
     <div className={styles.admin}>
       <nav className={styles.tabs} aria-label="Secciones de administración">
-        {tabs.map(({ label, icon: Icon }, index) => (
+        {tabs.map(({ label, icon: Icon }) => (
           <button
             key={label}
             type="button"
-            aria-pressed={section === index}
-            onClick={() => setSection(index)}
+            aria-pressed={section === label}
+            onClick={() => {
+              setPaymentLot('')
+              setSection(label)
+            }}
           >
             <Icon size={18} aria-hidden="true" />
             {label}
           </button>
         ))}
       </nav>
-      {section === 0 ? (
-        <Owners {...props} />
-      ) : section === 1 ? (
-        <Payments {...props} />
-      ) : section === 2 ? (
+      {section === 'Lotes' ? (
+        <AdminLots
+          {...props}
+          selectedCode={selectedCode}
+          selectCode={setSelectedCode}
+          openPayments={(id) => {
+            setPaymentLot(id)
+            setSection('Pagos')
+          }}
+          openOwners={() => setSection('Propietarios')}
+        />
+      ) : section === 'Propietarios' ? (
+        <Owners
+          data={props.data}
+          viewLot={(code) => {
+            setSelectedCode(code)
+            setSection('Lotes')
+          }}
+        />
+      ) : section === 'Pagos' ? (
+        <Payments {...props} initialLot={paymentLot} />
+      ) : section === 'Avances' ? (
         <Updates {...props} />
       ) : (
         <AdminInbox />

@@ -65,6 +65,7 @@ export default function OwnerArea({ id, revision, signOut, changePassword }: Own
 
   const uid = useRef(id)
   const serial = useRef(0)
+  const refreshing = useRef(false)
   const newsSerial = useRef(0)
   const mobileMenu = useRef<HTMLDialogElement>(null)
 
@@ -86,10 +87,11 @@ export default function OwnerArea({ id, revision, signOut, changePassword }: Own
       if (request === newsSerial.current) setNewsError(true)
     }
   }, [])
-  const refresh = useCallback(async (userId: string) => {
+  const refresh = useCallback(async (userId: string, background = false) => {
+    if (background && refreshing.current) return
     const request = ++serial.current
-
-    setLoading(true)
+    refreshing.current = true
+    if (!background) setLoading(true)
     try {
       const fresh = await getPrivate()
       if (request !== serial.current || uid.current !== userId) return
@@ -102,6 +104,8 @@ export default function OwnerArea({ id, revision, signOut, changePassword }: Own
       if (request !== serial.current || uid.current !== userId) return
       if (assurance?.error) throw Error('No se pudo verificar el segundo factor')
       setSecondFactor(assurance?.data?.currentLevel === 'aal2')
+      // Conserve incluso la selección inicial para evitar mostrar otro saldo tras un traslado.
+      setLotId((selected) => selected || fresh.lots.find((l) => l.owner_id === userId)?.id || '')
       setPrivateData(fresh)
       setProblem(false)
     } catch {
@@ -111,7 +115,10 @@ export default function OwnerArea({ id, revision, signOut, changePassword }: Own
         setProblem(true)
       }
     } finally {
-      if (request === serial.current) setLoading(false)
+      if (request === serial.current) {
+        refreshing.current = false
+        if (!background) setLoading(false)
+      }
     }
   }, [])
 
@@ -145,10 +152,28 @@ export default function OwnerArea({ id, revision, signOut, changePassword }: Own
   const me = data.profiles.find((p) => p.id === id)
   const terms = data.terms
   const ownerLots = me ? data.lots.filter((l) => l.owner_id === me.id) : []
-  const lot = ownerLots.find((l) => l.id === lotId) ?? ownerLots[0]
+  const lot = ownerLots.find((l) => l.id === lotId)
+  const missingLot = !!lotId && !lot
   const payments = lot ? data.payments.filter((p) => p.lot_id === lot.id) : []
   const admin = !!me?.is_admin
+  const isOwner = me?.is_admin === false
+  useEffect(() => {
+    if (!isOwner) return
+    function revalidate() {
+      if (document.visibilityState === 'visible') void refresh(id, true)
+    }
+    const timer = window.setInterval(revalidate, 60_000)
+    document.addEventListener('visibilitychange', revalidate)
+    window.addEventListener('focus', revalidate)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', revalidate)
+      window.removeEventListener('focus', revalidate)
+    }
+  }, [id, isOwner, refresh])
+
   const current = page === 'administracion' && !admin ? 'cuenta' : page
+  const showsLots = current === 'resumen' || current === 'inversion'
   const title = items.find((t) => t.id === current)!.label
   async function save(action: AdminAction) {
     if (!admin || !secondFactor || !uid.current)
@@ -274,7 +299,7 @@ export default function OwnerArea({ id, revision, signOut, changePassword }: Own
         </header>
         <div className="content">
           {problem && (
-            <div className="notice">
+            <div className="notice" role="alert">
               No se pudo verificar la cuenta.{' '}
               <button className="link" onClick={() => refresh(id)}>
                 Reintentar
@@ -299,14 +324,27 @@ export default function OwnerArea({ id, revision, signOut, changePassword }: Own
                   </button>
                 </div>
               )}
-              {me && (current === 'resumen' || current === 'inversion') && (
+              {missingLot && (
+                <div className="notice" role="status">
+                  El lote que consultaba ya no está vinculado a su cuenta.{' '}
+                  {ownerLots.length > 0 && showsLots
+                    ? 'Seleccione otro lote para consultar sus pagos.'
+                    : 'Si tiene dudas, comuníquese con la administración.'}
+                </div>
+              )}
+              {showsLots && (
                 <div className="row lot-row">
                   <h2>{current === 'resumen' ? 'Hola, ' + me.name.split(' ')[0] : me.name}</h2>
-                  {ownerLots.length > 1 && (
+                  {(ownerLots.length > 1 || (missingLot && ownerLots.length > 0)) && (
                     <label className="lot-picker">
                       <LandPlot size={18} />
                       Lote
-                      <select value={lot?.id} onChange={(e) => setLotId(e.target.value)}>
+                      <select value={lot?.id ?? ''} onChange={(e) => setLotId(e.target.value)}>
+                        {missingLot && (
+                          <option value="" disabled>
+                            Elegir lote
+                          </option>
+                        )}
                         {ownerLots.map((l) => (
                           <option key={l.id} value={l.id}>
                             {l.code}
@@ -325,7 +363,7 @@ export default function OwnerArea({ id, revision, signOut, changePassword }: Own
               {current === 'resumen' && (
                 <>
                   <Banner open={() => goto('proyecto')} />
-                  <div className="split">
+                  <div className={missingLot ? undefined : 'split'}>
                     {lot ? (
                       <Balance
                         terms={terms}
@@ -334,11 +372,13 @@ export default function OwnerArea({ id, revision, signOut, changePassword }: Own
                         onDetails={() => goto('inversion')}
                       />
                     ) : (
-                      <Plan
-                        terms={terms}
-                        waiting={!admin}
-                        onAccess={() => goto('administracion')}
-                      />
+                      !missingLot && (
+                        <Plan
+                          terms={terms}
+                          waiting={!admin}
+                          onAccess={() => goto('administracion')}
+                        />
+                      )
                     )}
                     <Milestones news={news} open={() => goto('proyecto')} />
                   </div>
@@ -357,7 +397,8 @@ export default function OwnerArea({ id, revision, signOut, changePassword }: Own
                 </>
               )}
               {current === 'inversion' &&
-                (lot && me ? (
+                !missingLot &&
+                (lot ? (
                   <History
                     key={lot.id}
                     name={me.name}
@@ -367,7 +408,7 @@ export default function OwnerArea({ id, revision, signOut, changePassword }: Own
                   />
                 ) : (
                   <>
-                    {me && !admin && (
+                    {!admin && (
                       <div className="notice">
                         Para ver sus abonos, solicite a la administración la vinculación de su lote
                         al correo {me.email}.
@@ -425,7 +466,9 @@ export default function OwnerArea({ id, revision, signOut, changePassword }: Own
                       <b>Lotes vinculados</b>
                       <p>
                         {ownerLots.map((l) => l.code).join(', ') ||
-                          'Pendiente de verificación por la administración'}
+                          (missingLot
+                            ? 'No tiene lotes vinculados actualmente.'
+                            : 'Pendiente de verificación por la administración')}
                       </p>
                     </div>
                   )}

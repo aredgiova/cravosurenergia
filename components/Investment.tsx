@@ -132,6 +132,11 @@ export function Balance({
         </div>
       </div>
       {totals.credit > 0 && <p className="soft">Excedente por revisar {pesos(totals.credit)}</p>}
+      {onDetails && (
+        <p className="small">
+          Los abonos se actualizan manualmente al revisar el extracto bancario.
+        </p>
+      )}
       {onDetails ? (
         <button className="btn wide" onClick={onDetails}>
           <ReceiptText />
@@ -154,7 +159,7 @@ export function History({ payments, lot, name, terms }: { name: string } & Summa
       <div className="print-title">
         <h2>Cravo Sur Energía · La Castellana</h2>
         <p>
-          {name} · Lote {lot.code} ·{' '}
+          Lote {lot.code} · Titular actual {name} ·{' '}
           {new Date().toLocaleDateString('es-CO', { timeZone: 'America/Bogota' })}
         </p>
       </div>
@@ -229,6 +234,16 @@ export function History({ payments, lot, name, terms }: { name: string } & Summa
             Imprimir estado de cuenta
           </button>
         </div>
+        <p className="small">
+          La administración carga los abonos manualmente. La fecha corresponde al pago en el banco y
+          puede ser anterior a su publicación en el portal.
+        </p>
+        {payments.some((p) => p.reference === null) && (
+          <p className="soft">
+            Este lote conserva los abonos previos al cambio de titular. Las referencias bancarias de
+            esos movimientos y de los pagos del día del traspaso se mantienen en privado.
+          </p>
+        )}
         <div className="filters">
           {[
             ['all', 'Todos'],
@@ -258,7 +273,7 @@ export function History({ payments, lot, name, terms }: { name: string } & Summa
             <table className="history">
               <thead>
                 <tr>
-                  <th>Fecha</th>
+                  <th>Fecha del abono</th>
                   <th>Referencia</th>
                   <th>Valor</th>
                   <th>Estado</th>
@@ -271,7 +286,7 @@ export function History({ payments, lot, name, terms }: { name: string } & Summa
                     className={state !== 'all' && state !== p.status ? 'filtered' : ''}
                   >
                     <td>{dateLabel(p.paid_on)}</td>
-                    <td>{p.reference}</td>
+                    <td>{p.reference ?? 'Referencia reservada'}</td>
                     <td>{pesos(p.amount)}</td>
                     <td>
                       <span className={'chip ' + p.status}>{statuses[p.status]}</span>
