@@ -8,6 +8,8 @@ declare
   owner_id uuid := gen_random_uuid();
   admin_email text := administrator || '@example.invalid';
   owner_email text := owner_id || '@example.invalid';
+  activation_id uuid;
+  initial_digest text := repeat('c', 64);
   contact_id uuid;
   sender text := $name$Andrea D'Ávila$name$;
   body text := $message$¿Me cuentan sobre el plan "Luz & Sol"?$message$;
@@ -82,7 +84,9 @@ begin
   perform set_config('request.jwt.claim.sub', administrator::text, true);
   perform set_config('request.jwt.claims', jsonb_build_object('sub',administrator,'role','authenticated','aal','aal2')::text,true);
   set local role authenticated;
-  if not public.authorize_owner_invitation(owner_email) then raise exception 'Falló la invitación'; end if;
+  if public.issue_owner_invitation(owner_email, initial_digest) is distinct from 'invite' then
+    raise exception 'Falló la invitación';
+  end if;
   if not exists (select 1 from public.contact_messages where id = contact_id) then
     raise exception 'El administrador con segundo factor no ve el buzón';
   end if;
@@ -108,11 +112,26 @@ begin
   insert into auth.users(id, aud, role, email, invited_at, email_confirmed_at, is_anonymous)
     values (owner_id,'authenticated','authenticated',owner_email,now(),now(),false);
   set constraints auth.portal_invitation_only immediate;
+  set local role service_role;
+  activation_id := public.claim_owner_activation(owner_id, initial_digest);
+  reset role;
+  update auth.users set encrypted_password = gen_random_uuid()::text where id = owner_id;
+  set local role service_role;
+  if activation_id is null or public.finish_owner_activation(owner_id, activation_id) is not true then
+    raise exception 'Falló la activación de la cuenta';
+  end if;
+  reset role;
   -- AAL1 de administrador y AAL2 de titular no pueden ni leer ni marcar mensajes.
   for sample in select * from (values (administrator,'aal1'), (owner_id,'aal2')) as accounts(uid,aal) loop
     perform set_config('request.jwt.claim.sub', sample.uid::text, true);
-    perform set_config('request.jwt.claims', jsonb_build_object('sub',sample.uid,'role','authenticated','aal',sample.aal)::text,true);
+    perform set_config('request.jwt.claims', jsonb_build_object(
+      'sub', sample.uid, 'role', 'authenticated', 'aal', sample.aal,
+      'iat', extract(epoch from clock_timestamp())::bigint + 10
+    )::text, true);
     set local role authenticated;
+    if not exists (select 1 from public.profiles where id = sample.uid) then
+      raise exception 'Se esperaba una cuenta activa al probar el aislamiento del buzón';
+    end if;
     if exists (select 1 from public.contact_messages) then raise exception 'Lectura sin autorización'; end if;
     update public.contact_messages set handled = false where id = contact_id;
     if found then raise exception 'Cambio de estado sin autorización'; end if;

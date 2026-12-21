@@ -141,8 +141,14 @@ function getTopics(terms: Terms) {
         {
           question: '¿Cómo activo mi acceso al portal?',
           answer:
-            'Solo la administración de Cravo Sur Energía puede crear su cuenta. Solicite su invitación, abra el enlace privado y elija una contraseña. Al ver «Ingreso confirmado», seleccione Ingresar y use su correo y contraseña. Si el enlace ya venció, solicite uno nuevo. Nunca lo comparta.',
+            'Solo la administración de Cravo Sur Energía puede crear su cuenta. Recibirá un enlace por correo y una clave inicial por otro canal. Pulse «Confirmar mi ingreso», confirme su correo en el portal e ingrese la clave inicial. Cámbiela por una contraseña personal de al menos 12 caracteres y repítala. Luego ingrese con su correo y su nueva contraseña.',
           keywords: 'registro invitación activar usuario contraseña ingreso correo',
+        },
+        {
+          question: '¿Cómo retomo la activación de mi cuenta?',
+          answer:
+            'Si ya confirmó el correo, use «Olvidé mi contraseña» y abra el enlace en el mismo navegador. Necesitará su clave inicial para terminar la activación. Esta clave es de un solo uso y vence en 24 horas. Si la perdió, si venció o si no pudo confirmar el correo, solicite ayuda a la administración. Nunca comparta su enlace ni su contraseña personal.',
+          keywords: 'recuperar vencimiento expiró perder clave inicial invitación',
         },
         {
           question: '¿Cómo ingreso a mi cuenta y por qué no veo mi lote?',

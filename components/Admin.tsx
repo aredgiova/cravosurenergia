@@ -1,12 +1,14 @@
 'use client'
 
-import { useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   Ban,
   Check,
   LandPlot,
   ClipboardList,
+  Copy,
   Inbox,
+  KeyRound,
   LockKeyhole,
   MailPlus,
   Megaphone,
@@ -15,7 +17,7 @@ import {
   UsersRound,
 } from 'lucide-react'
 import { dateLabel, pesos, type Payment } from '../lib/finance'
-import { inviteOwner } from '../lib/invitations'
+import { inviteOwner, type OwnerInvitation } from '../lib/invitations'
 import { STAGES, type AdminAction, type PortalData } from '../lib/portal'
 import { AdminInbox } from './AdminInbox'
 import { AdminLots } from './AdminLots'
@@ -33,12 +35,80 @@ const tabs = [
 ] as const
 const statusLabels = { pending: 'En revisión', confirmed: 'Confirmado', void: 'Anulado' }
 
+type Delivery = OwnerInvitation & { address: string }
+
+function InitialKey({ delivery, dismiss }: { delivery: Delivery; dismiss: () => void }) {
+  const [copy, setCopy] = useState<Notice | null>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
+  useEffect(() => {
+    heading.current?.focus()
+    window.addEventListener('pagehide', dismiss)
+    return () => window.removeEventListener('pagehide', dismiss)
+  }, [dismiss])
+
+  async function copyKey() {
+    try {
+      await navigator.clipboard.writeText(delivery.initialKey)
+      setCopy({
+        error: false,
+        text: 'Clave copiada. Bórrela del portapapeles después de entregarla.',
+      })
+    } catch {
+      setCopy({
+        error: true,
+        text: 'No se pudo copiar la clave. Selecciónela y cópiela manualmente.',
+      })
+    }
+  }
+
+  return (
+    <section
+      className={styles.panel + ' ' + styles.invitation}
+      aria-labelledby="initial-key-heading"
+    >
+      <h2 id="initial-key-heading" ref={heading} tabIndex={-1}>
+        <KeyRound size={21} aria-hidden="true" /> Clave inicial
+      </h2>
+      <p role="status">
+        {delivery.renewed ? 'Clave renovada para ' : 'Invitación enviada a '}
+        <strong>{delivery.address}</strong>.
+        {delivery.renewed && ' El correo ya está confirmado. No se envió otra invitación.'}
+      </p>
+      <div className={styles.keyBox}>
+        <code translate="no">{delivery.initialKey}</code>
+        <button type="button" onClick={copyKey}>
+          <Copy size={17} aria-hidden="true" /> Copiar clave
+        </button>
+      </div>
+      <Feedback notice={copy} />
+      <p>
+        Entregue esta clave al propietario por un canal distinto del correo, tras verificar su
+        identidad. Es de un solo uso, vence en 24 horas y solo se muestra aquí.
+      </p>
+      {delivery.renewed && (
+        <p>
+          Si el propietario cerró la activación, puede usar «Olvidé mi contraseña» para recibir otro
+          enlace y continuar con esta clave.
+        </p>
+      )}
+      <div className={styles.bar}>
+        <p>Cuando el propietario cree su contraseña, actualice el directorio y asigne el lote.</p>
+        <button type="button" onClick={dismiss} className={styles.primary}>
+          Ocultar y finalizar
+        </button>
+      </div>
+    </section>
+  )
+}
+
 function InviteOwner({ profiles }: Pick<PortalData, 'profiles'>) {
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [verified, setVerified] = useState(false)
   const [review, setReview] = useState(false)
   const [notice, setNotice] = useState<Notice | null>(null)
+  const [delivery, setDelivery] = useState<Delivery | null>(null)
+  const dismiss = useCallback(() => setDelivery(null), [])
   const fullName = name.trim().replace(/\s+/g, ' ')
   const address = email.trim().toLowerCase()
   const known = profiles.some((profile) => profile.email.toLowerCase() === address)
@@ -69,25 +139,25 @@ function InviteOwner({ profiles }: Pick<PortalData, 'profiles'>) {
 
   async function send() {
     if (!review || !verified || known) throw new Error('Revise la cuenta antes de continuar.')
-    await inviteOwner(fullName, address)
-    setNotice({
-      error: false,
-      text:
-        'Invitación enviada a ' +
-        address +
-        '. Cuando confirme su ingreso, actualice el directorio y asigne su cuenta desde Lotes.',
-    })
+    const result = await inviteOwner(fullName, address)
+    setDelivery({ ...result, address })
     setName('')
     setEmail('')
     setVerified(false)
     setReview(false)
   }
 
+  if (delivery) return <InitialKey delivery={delivery} dismiss={dismiss} />
+
   return (
     <section className={styles.panel + ' ' + styles.invitation} aria-labelledby="invite-heading">
       <h2 id="invite-heading">
         <MailPlus size={21} aria-hidden="true" /> Invitar propietario
       </h2>
+      <p>
+        El propietario recibirá un enlace por correo. Usted verá la clave inicial para entregársela
+        por otro canal. Para renovar una clave pendiente, use el mismo correo.
+      </p>
       <form className={styles.stack} onSubmit={preview}>
         <fieldset className={styles.inviteFields} disabled={review}>
           <label>
@@ -150,7 +220,12 @@ function InviteOwner({ profiles }: Pick<PortalData, 'profiles'>) {
             <p>{address}</p>
           </div>
           <p>
-            Compruebe el correo. Quien reciba la invitación podrá activar la cuenta de propietario.
+            Compruebe el correo. El propietario deberá confirmar el enlace y cambiar la clave
+            inicial por una contraseña personal.
+          </p>
+          <p className={styles.caution}>
+            Si la activación quedó pendiente, se reemplazará la clave anterior. Si el correo ya está
+            confirmado, solo se renovará la clave.
           </p>
         </Review>
       )}
@@ -181,8 +256,8 @@ function Owners({ data, viewLot }: { data: PortalData; viewLot: (code: string) =
       <section className={styles.panel}>
         <h2>Directorio de cuentas</h2>
         <p>
-          Las cuentas aparecen al confirmar el correo. La asignación y los cambios de titular se
-          realizan en Lotes.
+          Las cuentas aparecen cuando el propietario confirma su correo y crea su contraseña
+          personal. La asignación y los cambios de titular se realizan en Lotes.
         </p>
         <div className={styles.search}>
           <Search aria-hidden="true" size={18} />
@@ -212,7 +287,7 @@ function Owners({ data, viewLot }: { data: PortalData; viewLot: (code: string) =
           ))}
           {!profiles.length && (
             <p className={styles.empty}>
-              {query ? 'No hay coincidencias.' : 'Aún no hay propietarios con cuenta confirmada.'}
+              {query ? 'No hay coincidencias.' : 'Aún no hay propietarios con cuenta activa.'}
             </p>
           )}
         </div>

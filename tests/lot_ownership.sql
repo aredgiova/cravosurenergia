@@ -8,6 +8,8 @@ declare
   admin_email text := admin_id || '@example.invalid';
   mfa jsonb := jsonb_build_object('sub', admin_id, 'role', 'authenticated', 'aal', 'aal2');
   owners uuid[] := array[gen_random_uuid(), gen_random_uuid(), gen_random_uuid()];
+  key_digests text[] := array[repeat('a', 64), repeat('b', 64), repeat('c', 64)];
+  activation_id uuid;
   lots_ids uuid[] := array[]::uuid[];
   payment_ids uuid[] := array[]::uuid[];
   prefix text := 'LT-' || upper(left(replace(admin_id::text, '-', ''), 18));
@@ -22,8 +24,8 @@ begin
   perform set_config('request.jwt.claim.sub', admin_id::text, true);
   perform set_config('request.jwt.claims', mfa::text, true);
   set local role authenticated;
-  foreach candidate in array owners loop
-    if not public.authorize_owner_invitation(candidate || '@example.invalid') then
+  for i in 1..3 loop
+    if public.issue_owner_invitation(owners[i] || '@example.invalid', key_digests[i]) is distinct from 'invite' then
       raise exception 'No se pudo preparar la invitación ficticia';
     end if;
   end loop;
@@ -34,6 +36,18 @@ begin
               now(), case when i <> 3 then now() end, false);
   end loop;
   set constraints auth.portal_invitation_only immediate;
+  -- La tercera cuenta no ha confirmado el correo y no puede ser titular.
+  for i in 1..2 loop
+    set local role service_role;
+    activation_id := public.claim_owner_activation(owners[i], key_digests[i]);
+    reset role;
+    update auth.users set encrypted_password = gen_random_uuid()::text where id = owners[i];
+    set local role service_role;
+    if activation_id is null or public.finish_owner_activation(owners[i], activation_id) is not true then
+      raise exception 'Falló la activación del titular %', i;
+    end if;
+    reset role;
+  end loop;
 
   -- A y B pertenecen al primer titular, C al segundo. D inicia sin titular.
   set local role authenticated;
@@ -132,7 +146,10 @@ begin
   end;
   reset role;
   perform set_config('request.jwt.claim.sub', owners[2]::text, true);
-  perform set_config('request.jwt.claims', jsonb_build_object('sub',owners[2],'role','authenticated','aal','aal1')::text,true);
+  perform set_config('request.jwt.claims', jsonb_build_object(
+    'sub', owners[2], 'role', 'authenticated', 'aal', 'aal1',
+    'iat', extract(epoch from clock_timestamp())::bigint + 10
+  )::text, true);
   set local role authenticated;
   if exists (select 1 from public.lots where id = any(lots_ids))
      or exists (select 1 from public.payments where lot_id = any(lots_ids))
@@ -203,7 +220,10 @@ begin
   for i in 1..3 loop
     candidate := case when i=3 then admin_id else owners[i] end;
     perform set_config('request.jwt.claim.sub',candidate::text,true);
-    perform set_config('request.jwt.claims',jsonb_build_object('sub',candidate,'role','authenticated','aal','aal1')::text,true);
+    perform set_config('request.jwt.claims', jsonb_build_object(
+      'sub', candidate, 'role', 'authenticated', 'aal', 'aal1',
+      'iat', extract(epoch from clock_timestamp())::bigint + 10
+    )::text, true);
     begin
       perform public.assign_lot_owner(lots_ids[1],owners[1],1);
       raise exception 'Se autorizó un traslado fuera de administración con MFA';
@@ -257,7 +277,10 @@ begin
     raise exception 'Historial de titularidad incompleto o pérdida de referencias administrativas';
   end if;
   perform set_config('request.jwt.claim.sub',owners[1]::text,true);
-  perform set_config('request.jwt.claims',jsonb_build_object('sub',owners[1],'role','authenticated','aal','aal1')::text,true);
+  perform set_config('request.jwt.claims', jsonb_build_object(
+    'sub', owners[1], 'role', 'authenticated', 'aal', 'aal1',
+    'iat', extract(epoch from clock_timestamp())::bigint + 10
+  )::text, true);
   if exists(select 1 from public.payments where lot_id=lots_ids[1])
      or (select count(*) from public.lot_payments() where lot_id=lots_ids[1] and reference is null) <> 4 then
     raise exception 'Se revelaron referencias de versiones anteriores al volver a asignar';

@@ -31,7 +31,9 @@ npm start
 
 ## 2. Preparar los correos de acceso
 
-Siga [la guía de acceso](ACCESOS.md) para configurar Supabase Auth, el proveedor SMTP, la plantilla de invitación y el segundo factor. El despliegue de Vercel solo publica la aplicación. Los cambios de la base de datos, la función de invitaciones y el envío de correo se gestionan en Supabase. El envío de invitaciones desde un navegador se limita al dominio principal.
+Siga [la guía de acceso](ACCESOS.md) para configurar Supabase Auth, el proveedor SMTP, la plantilla de invitación y el segundo factor. El despliegue de Vercel solo publica la aplicación. Aplique primero las migraciones pendientes en Supabase, incluida `initial_activation`. Despliegue las funciones `invitar-propietario` y `cambiar-clave-inicial` con `verify_jwt = true`. Ambas admiten solicitudes del navegador desde el dominio principal.
+
+En **Authentication → Email Templates → Invite user**, guarde la [plantilla de invitación](supabase/templates/invite.html) conservando `#activar={{ .TokenHash }}`. La clave inicial se entrega por un canal separado. Nunca la agregue a la plantilla ni a la URL.
 
 ### Preparar el formulario de contacto
 
@@ -50,5 +52,6 @@ Antes de anunciar el correo comercial como canal de recepción, compruebe su con
 - Confirme que Vercel indique **Ready** y que el dominio sin `www` lleve al portal en HTTPS con `www`.
 - En un celular sin sesión, compruebe el recorrido del plano, el enlace al sector y los dos PDF. Verifique que ni la portada ni los documentos divulguen condiciones económicas o avances y que las rutas retiradas devuelvan HTTP 404.
 - Revise **Site URL** y active la cuenta administradora reservada mediante invitación. Verifique el acceso a [Administración](https://www.cravosurenergia.com/#administracion) con una aplicación de autenticación.
-- Con una cuenta externa autorizada, valide la invitación, la recuperación de contraseña y el cierre de sesión. Compruebe que la cuenta no tenga permisos administrativos ni vea lotes ajenos.
+- En una base de pruebas, ejecute [la prueba de activación](tests/initial_activation.sql). Con un destinatario autorizado, valide la entrega del enlace y la clave inicial por canales separados. Compruebe que confirmar el correo no dé acceso a los datos hasta crear una contraseña personal y volver a iniciar sesión. La clave inicial debe dejar de funcionar al terminar la activación.
+- Verifique la recuperación de contraseña y el cierre de sesión. Compruebe que el propietario no tenga permisos administrativos ni vea lotes ajenos.
 - Revise el aviso de privacidad y los canales de atención antes de comunicar el enlace. Consulte [README.md](README.md) para vincular lotes y confirmar abonos.

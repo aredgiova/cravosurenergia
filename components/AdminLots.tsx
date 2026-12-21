@@ -281,7 +281,7 @@ function LotCard({ lot, people, data, save, openOwners, openPayments, done }: Ca
             {!candidates.length && (
               <p className={styles.empty}>
                 No hay otras cuentas que coincidan. Si el propietario es nuevo, invítelo y espere a
-                que confirme su correo.
+                que confirme su correo y cree su contraseña personal.
               </p>
             )}
           </div>
@@ -505,8 +505,8 @@ export function AdminLots(props: Props) {
               cambio de propietario.
             </p>
             <p className={styles.detail}>
-              Si el nuevo titular aún no tiene cuenta, invítelo en Propietarios. Cuando confirme su
-              correo, actualice la información y asígnelo al lote.
+              Si el nuevo titular aún no tiene cuenta, invítelo en Propietarios. Cuando active su
+              cuenta, actualice la información y asígnelo al lote.
             </p>
           </section>
         )}

@@ -3,6 +3,9 @@
 [functions.invitar-propietario]
 verify_jwt = true
 
+[functions.cambiar-clave-inicial]
+verify_jwt = true
+
 [auth]
 site_url = "https://www.cravosurenergia.com/"
 additional_redirect_urls = ["https://www.cravosurenergia.com/"]

@@ -2,12 +2,20 @@
 import { useRef, useEffect, useState, type FormEvent } from 'react'
 import { X, Eye, EyeOff, MailCheck, KeyRound, CircleCheck } from 'lucide-react'
 import { db } from '../lib/database'
-import { confirmInvitation } from '../lib/activation'
+import {
+  confirmInvitation,
+  finishActivation,
+  closeActivation,
+  type Invitation,
+  type InvitationProof,
+} from '../lib/activation'
 
-export type AuthMode = 'login' | 'invite' | 'forgot' | 'reset' | 'change'
+export type AuthMode = 'login' | 'invite' | 'first' | 'activated' | 'forgot' | 'reset' | 'change'
 const titles = {
   login: 'Ingresar a mi cuenta',
   invite: 'Confirmar mi ingreso',
+  first: 'Cambiar clave inicial',
+  activated: 'Ingreso confirmado',
   forgot: 'Recuperar contraseña',
   reset: 'Nueva contraseña',
   change: 'Cambiar contraseña',
@@ -27,31 +35,48 @@ const errors: Record<string, string> = {
 type AuthProps = {
   mode: AuthMode
   close: () => void
-  takeInvitation?: () => string | null
+  activated?: () => void
+  takeInvitation?: () => InvitationProof | null
 }
 
-export function Auth({ mode, close, takeInvitation }: AuthProps) {
+export function Auth({ mode, close, takeInvitation, activated }: AuthProps) {
   const ref = useRef<HTMLDialogElement>(null)
   const [step, setStep] = useState(mode)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [initialKey, setInitialKey] = useState('')
+  const [verified, setVerified] = useState<Invitation | null>(null)
+  const isolated = useRef<Invitation | null>(null)
+  const mounted = useRef(false)
   const [repeat, setRepeat] = useState('')
   const [error, setError] = useState('')
-  const [message, setMessage] = useState('')
+  const [message, setMessage] = useState(
+    mode === 'activated' ? 'Ya puede ingresar con su correo y contraseña.' : '',
+  )
   const [show, setShow] = useState(false)
   const [busy, setBusy] = useState(false)
   const [invalidInvitation, setInvalidInvitation] = useState(false)
-  const activating = step === 'invite'
+  const confirming = step === 'invite' && !verified
+  const activating = step === 'invite' || step === 'first' || step === 'activated'
+  const needsKey = step === 'first' || !!verified?.needsKey
   const setting = step === 'reset' || step === 'change'
   useEffect(() => {
     const dialog = ref.current!
+    mounted.current = true
     dialog.showModal()
     return () => {
+      mounted.current = false
+      if (isolated.current) {
+        void closeActivation(isolated.current.client).catch(() => {})
+        isolated.current = null
+      }
       dialog.close()
     }
   }, [])
   function switchTo(next: AuthMode) {
     setStep(next)
+    setInitialKey('')
+    setVerified(null)
     setError('')
     setPassword('')
     setRepeat('')
@@ -62,17 +87,21 @@ export function Auth({ mode, close, takeInvitation }: AuthProps) {
   async function submit(e: FormEvent) {
     e.preventDefault()
     if (!db || busy || invalidInvitation) return
-    if ((setting || activating) && password.length < 12) {
+    if (
+      !confirming &&
+      (setting || activating) &&
+      (Array.from(password).length < 12 || !password.trim())
+    ) {
       setError('Use al menos 12 caracteres.')
       return
     }
-    if ((setting || activating) && new TextEncoder().encode(password).length > 72) {
+    if (!confirming && (setting || activating) && new TextEncoder().encode(password).length > 72) {
       setError(
         'Acorte la contraseña. El límite es de 72 bytes y algunos caracteres ocupan más de uno.',
       )
       return
     }
-    if (activating && password !== repeat) {
+    if (activating && !confirming && password !== repeat) {
       setError('Las contraseñas no coinciden. Vuelva a escribirlas.')
       return
     }
@@ -85,7 +114,7 @@ export function Auth({ mode, close, takeInvitation }: AuthProps) {
         const { error } = await db.auth.signInWithPassword({ email: address, password })
         if (error) throw error
         close()
-      } else if (activating) {
+      } else if (confirming) {
         // El usuario pudo iniciar sesión en otra pestaña desde que abrió la invitación.
         const { data, error } = await db.auth.getSession()
         if (error) {
@@ -97,15 +126,20 @@ export function Auth({ mode, close, takeInvitation }: AuthProps) {
           setError('Hay una sesión abierta. Cierre sesión y vuelva a abrir la invitación.')
           return
         }
-        const tokenHash = takeInvitation?.()
-        if (!tokenHash) {
+        const proof = takeInvitation?.()
+        if (!proof) {
           setInvalidInvitation(true)
           setError('Abra el enlace de invitación que le facilitó la administración.')
           return
         }
         try {
-          await confirmInvitation(tokenHash, password)
-          setMessage('Ya puede ingresar con su correo y contraseña.')
+          const session = await confirmInvitation(proof)
+          if (!mounted.current) {
+            await closeActivation(session.client)
+            return
+          }
+          isolated.current = session
+          setVerified(session)
         } catch (err) {
           setInvalidInvitation(true)
           setError(
@@ -113,11 +147,38 @@ export function Auth({ mode, close, takeInvitation }: AuthProps) {
               ? err.message
               : 'No se pudo confirmar el ingreso. Solicite ayuda a la administración.',
           )
-        } finally {
-          setPassword('')
-          setRepeat('')
-          setShow(false)
         }
+      } else if (activating) {
+        const client = step === 'first' ? db : verified?.client
+        if (!client) throw Error('Sesión no disponible')
+        try {
+          await finishActivation(client, password, needsKey ? initialKey : null)
+        } catch (err) {
+          setError(err instanceof Error ? err.message : 'No se pudo verificar la activación.')
+          return
+        }
+        setInitialKey('')
+        setPassword('')
+        setRepeat('')
+        setShow(false)
+        isolated.current = null
+        // El primer inicio debe usar una sesión emitida después del cambio.
+        try {
+          await Promise.all([
+            closeActivation(client),
+            new Promise((resolve) => setTimeout(resolve, 1050)),
+          ])
+        } catch (err) {
+          setInvalidInvitation(true)
+          setError(err instanceof Error ? err.message : 'Cierre la sesión antes de continuar.')
+          return
+        }
+        if (step === 'first') {
+          activated?.()
+          return
+        }
+        setVerified(null)
+        setMessage('Ya puede ingresar con su correo y contraseña.')
       } else if (step === 'forgot') {
         const { error } = await db.auth.resetPasswordForEmail(address, { redirectTo })
         if (error) throw error
@@ -160,7 +221,15 @@ export function Auth({ mode, close, takeInvitation }: AuthProps) {
             <X />
           </button>
         </div>
-        <h2 id="auth-title">{activating && message ? 'Ingreso confirmado' : titles[step]}</h2>
+        <h2 id="auth-title">
+          {activating && message
+            ? 'Ingreso confirmado'
+            : verified
+              ? needsKey
+                ? 'Cambiar clave inicial'
+                : 'Crear contraseña'
+              : titles[step]}
+        </h2>
         {message ? (
           <div className="stack success" role="status">
             {activating ? <CircleCheck size={40} aria-hidden="true" /> : <MailCheck />}
@@ -178,13 +247,39 @@ export function Auth({ mode, close, takeInvitation }: AuthProps) {
               Volver al portal
             </button>
           </div>
+        ) : confirming ? (
+          <form className="stack" onSubmit={submit}>
+            <p>
+              Confirme que este correo le pertenece para activar su cuenta de Cravo Sur Energía.
+            </p>
+            <p className="note">
+              Si es propietario, tenga a mano la clave inicial que le entregó la administración por
+              separado.
+            </p>
+            {error && (
+              <p className="error" role="alert">
+                {error}
+              </p>
+            )}
+            <button disabled={!db || busy} className="btn">
+              <MailCheck />
+              {busy ? 'Verificando…' : 'Confirmar mi correo'}
+            </button>
+          </form>
         ) : (
           <form className="stack" onSubmit={submit}>
+            {verified && (
+              <p role="status" className="soft" style={{ overflowWrap: 'anywhere' }}>
+                Correo confirmado · {verified.email}
+              </p>
+            )}
             <p>
               {step === 'login'
                 ? 'Acceda al portal de propietarios de La Castellana.'
                 : activating
-                  ? 'Elija una contraseña de al menos 12 caracteres para activar su acceso a Cravo Sur Energía.'
+                  ? needsKey
+                    ? 'Ingrese la clave que le entregó la administración y elija una contraseña personal distinta de al menos 12 caracteres.'
+                    : 'Elija una contraseña de al menos 12 caracteres para activar su acceso a Cravo Sur Energía.'
                   : step === 'forgot'
                     ? 'Le enviaremos un enlace para recuperar el acceso.'
                     : 'Use al menos 12 caracteres y evite reutilizar contraseñas.'}
@@ -199,6 +294,20 @@ export function Auth({ mode, close, takeInvitation }: AuthProps) {
                   autoComplete="email"
                   placeholder="nombre@correo.com"
                   onChange={(e) => setEmail(e.target.value)}
+                />
+              </label>
+            )}
+            {needsKey && (
+              <label>
+                Clave inicial
+                <input
+                  type="password"
+                  required
+                  autoComplete="one-time-code"
+                  placeholder="Clave de 20 caracteres"
+                  maxLength={64}
+                  value={initialKey}
+                  onChange={(e) => setInitialKey(e.target.value)}
                 />
               </label>
             )}
@@ -258,13 +367,11 @@ export function Auth({ mode, close, takeInvitation }: AuthProps) {
             <button disabled={!db || busy} className="btn">
               {busy
                 ? 'Un momento…'
-                : setting
+                : setting || activating
                   ? 'Guardar contraseña'
-                  : activating
-                    ? 'Confirmar mi ingreso'
-                    : step === 'forgot'
-                      ? 'Enviar enlace'
-                      : 'Ingresar'}
+                  : step === 'forgot'
+                    ? 'Enviar enlace'
+                    : 'Ingresar'}
             </button>
             {step === 'forgot' && (
               <button
@@ -280,6 +387,12 @@ export function Auth({ mode, close, takeInvitation }: AuthProps) {
               <p className="note">
                 Solo la administración de Cravo Sur Energía puede crear cuentas. Si aún no tiene
                 acceso, solicite una invitación.
+              </p>
+            )}
+            {needsKey && (
+              <p className="note">
+                La clave inicial vence en 24 horas. Si necesita otra, solicítela a la
+                administración. Si cierra esta ventana, continúe desde «Olvidé mi contraseña».
               </p>
             )}
             {(setting || activating) && (

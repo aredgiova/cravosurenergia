@@ -3,6 +3,7 @@
 import dynamic from 'next/dynamic'
 import { useState, useRef, useEffect } from 'react'
 import { db, startDatabase } from '../lib/database'
+import { requiresInitialKey, type InvitationProof } from '../lib/activation'
 import type { AuthMode } from './Auth'
 import Landing from './Landing'
 
@@ -24,8 +25,13 @@ export default function Portal() {
   const [isPublic, setPublic] = useState(true)
   const [revision, setRevision] = useState(0)
   const [sessionError, setSessionError] = useState('')
+  const [accessState, setAccessState] = useState<{
+    id: string
+    status: 'pending' | 'ready' | 'error'
+  } | null>(null)
+  const [attempt, setAttempt] = useState(0)
   const uid = useRef('')
-  const invitation = useRef<string | null>(null)
+  const invitation = useRef<InvitationProof | null>(null)
   const latestInvitation = useRef(0)
   const [invitationNumber, setInvitationNumber] = useState(0)
   useEffect(() => {
@@ -44,19 +50,22 @@ export default function Portal() {
     }
     function resetView() {
       setPublic(publicSection())
-      if (location.hash.startsWith('#activar=')) {
-        const token = location.hash.slice('#activar='.length)
+      const fragment = new URLSearchParams(location.hash.slice(1))
+      if (location.hash.startsWith('#activar=') || fragment.get('type') === 'invite') {
+        const token = fragment.get('activar')
+        const access_token = fragment.get('access_token')
+        const refresh_token = fragment.get('refresh_token')
         history.replaceState(history.state, '', location.pathname + location.search)
         invitation.current = null
         setAuth(null)
-        if (!/^([a-f0-9]{56}|[a-f0-9]{64})$/i.test(token)) {
-          setSessionError('El enlace de invitación está incompleto. Pida otro a la administración.')
-        } else if (!db) {
-          setSessionError('No se pudo comprobar su sesión. Vuelva a abrir la invitación más tarde.')
-        } else {
+        if (token && /^([a-f0-9]{56}|[a-f0-9]{64})$/i.test(token)) {
           invitation.current = token
-          if (ready) openInvitation(!!uid.current)
+        } else if (!token && access_token && refresh_token && fragment.get('type') === 'invite') {
+          invitation.current = { access_token, refresh_token }
+        } else {
+          setSessionError('El enlace de invitación está incompleto. Pida otro a la administración.')
         }
+        if (ready) openInvitation(!!uid.current)
       } else if (
         !uid.current &&
         ['#registro', '#ingresar', '#cuenta', '#administracion'].includes(location.hash)
@@ -65,8 +74,13 @@ export default function Portal() {
         setAuth('login')
       }
     }
-    startDatabase()
+    // Retirar las credenciales de invitación antes de inicializar el cliente PKCE.
     resetView()
+    startDatabase()
+    if (invitation.current && !db) {
+      invitation.current = null
+      setSessionError('No se pudo comprobar su sesión. Vuelva a abrir la invitación más tarde.')
+    }
     window.addEventListener('hashchange', resetView)
     window.addEventListener('popstate', resetView)
     const sub = db?.auth.onAuthStateChange((event, session) => {
@@ -85,6 +99,7 @@ export default function Portal() {
       if (event === 'SIGNED_OUT' || (event === 'INITIAL_SESSION' && !session)) {
         uid.current = ''
         setId('')
+        setAccessState(null)
         if (event === 'SIGNED_OUT') {
           setSessionError('')
           setAuth(null)
@@ -104,6 +119,7 @@ export default function Portal() {
         return
       }
       uid.current = userId
+      setAccessState(null)
       setId(userId)
       if (event !== 'INITIAL_SESSION' && publicSection()) history.replaceState(null, '', '#resumen')
       setPublic(publicSection())
@@ -121,6 +137,27 @@ export default function Portal() {
       window.removeEventListener('popstate', resetView)
     }
   }, [])
+
+  // El enlace de recuperación no omite el cambio obligatorio. No se monta
+  // el área privada hasta comprobar el estado de la cuenta en el servidor.
+  const checkId = id && (!isPublic || auth === 'reset') ? id : ''
+  useEffect(() => {
+    if (!checkId || !db) return
+    let current = true
+    requiresInitialKey(db).then(
+      (needed) => {
+        if (current) setAccessState({ id: checkId, status: needed ? 'pending' : 'ready' })
+      },
+      () => {
+        if (current) setAccessState({ id: checkId, status: 'error' })
+      },
+    )
+    return () => {
+      current = false
+    }
+  }, [checkId, attempt])
+  const status = checkId && accessState?.id === checkId ? accessState.status : null
+  const dialog = status === 'pending' ? 'first' : checkId && status !== 'ready' ? null : auth
 
   function access() {
     setSessionError('')
@@ -153,8 +190,28 @@ export default function Portal() {
           {sessionError}
         </p>
       )}
-      {!id || isPublic ? (
+      {status === 'error' ? (
+        <div className="opening" role="alert">
+          No se pudo verificar la activación de su cuenta.{' '}
+          <button
+            className="link"
+            onClick={() => {
+              setAccessState(null)
+              setAttempt((n) => n + 1)
+            }}
+          >
+            Reintentar
+          </button>{' '}
+          <button className="link" onClick={signOut}>
+            Cerrar sesión
+          </button>
+        </div>
+      ) : !id || isPublic || status === 'pending' ? (
         <Landing onAccess={access} signedIn={!!id} />
+      ) : status !== 'ready' ? (
+        <p className="opening" role="status">
+          Verificando su cuenta…
+        </p>
       ) : (
         <OwnerArea
           key={id}
@@ -164,10 +221,13 @@ export default function Portal() {
           changePassword={() => setAuth('change')}
         />
       )}
-      {auth && (
+      {dialog && (
         <Auth
-          key={auth === 'invite' ? 'invite-' + invitationNumber : auth}
-          mode={auth}
+          key={dialog === 'invite' ? 'invite-' + invitationNumber : dialog + id}
+          mode={dialog}
+          activated={() => {
+            if (!uid.current) setAuth('activated')
+          }}
           takeInvitation={() => {
             if (invitationNumber !== latestInvitation.current) return null
             const token = invitation.current
@@ -175,6 +235,10 @@ export default function Portal() {
             return token
           }}
           close={() => {
+            if (dialog === 'first') {
+              void signOut()
+              return
+            }
             invitation.current = null
             setAuth(null)
             if (

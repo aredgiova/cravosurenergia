@@ -13,7 +13,7 @@ Use Node 24 y npm. Ejecute `npm ci`, copie `.env.example` a `.env.local` y compl
 - `npm test` ejecuta las pruebas de cálculo, interfaz, renovación de sesión, invitaciones y segundo factor.
 - `npm run typecheck` comprueba TypeScript.
 - `npm run build` compila la aplicación con renderizado en servidor. Use `npm start` para ejecutarla localmente. Los cambios en variables públicas requieren una nueva compilación.
-- El archivo `tests/permissions.sql` verifica los permisos en una transacción con ROLLBACK. Ejecútelo como postgres en una base de pruebas con las migraciones aplicadas. La prueba puede avanzar la secuencia de auditoría.
+- Ejecute `tests/permissions.sql` y `tests/initial_activation.sql` como postgres en una base de pruebas con las migraciones aplicadas. Verifican los permisos y la activación con clave inicial en transacciones que se revierten. Las pruebas pueden avanzar la secuencia de auditoría.
 
 ## Portada y plano
 
@@ -33,7 +33,9 @@ Mantenga el DWG original, los datos personales y las condiciones económicas fue
 
 El portal usa `@supabase/ssr` y cookies compartidas entre el navegador y el servidor. En Next.js 16, `proxy.ts` llama a `auth.getClaims()` y propaga las cookies renovadas a la página y a la respuesta del navegador. Las vistas privadas comparten la ruta raíz. El proxy cubre también las rutas públicas de la empresa. Si agrega páginas, amplíe el `matcher` del proxy para aplicar la política de seguridad de contenido. Los clientes de servidor se crean para cada solicitud. La portada sigue disponible para visitantes sin sesión.
 
-Para una instalación independiente, aplique los archivos de `supabase/migrations` en orden cronológico en una base vacía. En una sesión privada de administración de la base, cree la única fila de `public.project_terms` con `id = 1`, `initial` e `installment` en pesos enteros y `installments` con el número de cuotas acordado. El portal requiere esta configuración y nunca usa importes predeterminados. Despliegue la función `invitar-propietario` con comprobación de JWT y configure correo, plantilla, confirmación obligatoria y TOTP según [ACCESOS.md](ACCESOS.md). Desactive el registro público. La recuperación de contraseña usa PKCE y requiere el mismo navegador en que se solicitó el enlace.
+Para una instalación independiente, aplique los archivos de `supabase/migrations` en orden cronológico en una base vacía. En una sesión privada de administración de la base, cree la única fila de `public.project_terms` con `id = 1`, `initial` e `installment` en pesos enteros y `installments` con el número de cuotas acordado. El portal requiere esta configuración y nunca usa importes predeterminados.
+
+Despliegue las funciones `invitar-propietario` y `cambiar-clave-inicial` con comprobación de JWT y configure correo, plantilla, confirmación obligatoria y TOTP según [ACCESOS.md](ACCESOS.md). Desactive el registro público. La recuperación de contraseña usa PKCE y requiere el mismo navegador en que se solicitó el enlace. Si el propietario aún no ha terminado la activación, deberá presentar la clave inicial también al recuperar el acceso.
 
 En una instalación independiente, antes de invitar al primer administrador, el operador debe reservar su correo verificado en un entorno privado. Ejemplo para una base nueva con una dirección ficticia.
 
@@ -46,7 +48,7 @@ El rol queda ligado al identificador de la cuenta al verificar el correo. La bas
 ## Uso
 
 1. En **Administración → Lotes**, busque el código del plano. Si falta, elija **Nuevo lote → Revisar código → Registrar lote**. El código es único y permanente. Se puede registrar un lote antes de asignarle una cuenta.
-2. Compruebe identidad, documentos de titularidad y correo. Si la persona aún no tiene cuenta, invítela desde **Propietarios**. Una vez confirmado el correo, actualice el directorio y abra la ficha del lote. Elija **Asignar titular**, seleccione la cuenta y confirme. Una persona puede tener varios lotes.
+2. Compruebe identidad, documentos de titularidad y correo. Si la persona aún no tiene cuenta, [invítela desde **Propietarios**](ACCESOS.md#invitar-a-un-propietario). Entregue la clave inicial por un canal verificado distinto del correo de invitación. La clave es de un solo uso y vence en 24 horas. El propietario debe confirmar el correo y reemplazarla por una contraseña personal para aparecer en el directorio. Actualice el directorio y abra la ficha del lote. Elija **Asignar titular**, seleccione la cuenta y confirme. Una persona puede tener varios lotes.
 3. Para una venta, busque el mismo lote y elija **Cambiar titular**. Revise ambas cuentas y confirme. Solo se transfiere ese lote. Se conservan los movimientos y el saldo. Administración puede consultar **Historial de titulares** para ver cada cambio, su fecha y quién lo registró.
 4. En la ficha, abra **Ver pagos → Registrar pago**. Transcriba la fecha del abono en el banco, el valor entero en COP y la referencia única. La fecha de carga se guarda por separado. El portal no se sincroniza con el banco. En **Movimientos** confirme el abono únicamente al verificar el extracto. Solo los confirmados reducen el saldo. Para corregir un error, anule el registro e ingrese el dato correcto. La anulación es definitiva y queda auditada.
 5. El titular puede seleccionar un lote, filtrar el historial e imprimir su estado de cuenta. Ve fechas, valores y estados anteriores. Las referencias bancarias de titulares previos y las de abonos del día del traspaso quedan reservadas a administración, incluso si el registro se hace después. El reparto entre inicial y cuotas es una estimación. No se calculan mora ni vencimientos.

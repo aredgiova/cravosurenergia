@@ -4,10 +4,11 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { Admin } from '../components/Admin'
 import { Estimate, History, Plan } from '../components/Investment'
 import { Documents, Help } from '../components/Resources'
-import { inviteOwner } from '../lib/invitations'
 import { emptyData } from '../lib/portal'
 
-vi.mock('../lib/invitations', () => ({ inviteOwner: vi.fn() }))
+const invoke = vi.hoisted(() => vi.fn())
+vi.mock('../lib/database', () => ({ db: { functions: { invoke } } }))
+const initialKey = 'TEST-ABCD-2345-GHJK-WXYZ'
 
 beforeEach(() => {
   HTMLDialogElement.prototype.showModal = function () {
@@ -20,6 +21,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  vi.unstubAllGlobals()
   vi.resetAllMocks()
 })
 
@@ -57,7 +59,7 @@ describe('Invitación de propietarios', () => {
     expect(within(screen.getByRole('dialog')).getByText('otro@example.invalid')).toBeDefined()
     fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
     expect(screen.queryByRole('dialog')).toBeNull()
-    expect(inviteOwner).not.toHaveBeenCalled()
+    expect(invoke).not.toHaveBeenCalled()
   })
 
   it.each([
@@ -69,32 +71,106 @@ describe('Invitación de propietarios', () => {
     fireEvent.click(review)
     expect(screen.getByRole('alert').textContent).toMatch(error)
     expect(screen.queryByRole('dialog')).toBeNull()
-    expect(inviteOwner).not.toHaveBeenCalled()
+    expect(invoke).not.toHaveBeenCalled()
   })
 
-  it('solo envía nombre y correo tras la confirmación y deja la vinculación para después', async () => {
-    vi.mocked(inviteOwner).mockResolvedValueOnce(undefined)
-    const { save, review, email, checkbox } = prepare()
+  it('solo envía nombre y correo, muestra la clave una vez y permite copiarla a petición', async () => {
+    invoke.mockResolvedValueOnce({ data: { sent: true, initialKey } })
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    const { save, review } = prepare()
     fireEvent.click(review)
     const dialog = within(screen.getByRole('dialog'))
     expect(dialog.getByText('Sofía Gómez')).toBeDefined()
     expect(dialog.getByText('sofia@example.invalid')).toBeDefined()
-    expect(inviteOwner).not.toHaveBeenCalled()
+    expect(invoke).not.toHaveBeenCalled()
+    expect(screen.queryByText(initialKey)).toBeNull()
     fireEvent.click(dialog.getByRole('button', { name: 'Enviar invitación' }))
-    expect((await screen.findByRole('status')).textContent).toMatch(/actualice el directorio/)
-    expect(vi.mocked(inviteOwner).mock.calls).toEqual([['Sofía Gómez', 'sofia@example.invalid']])
+    expect((await screen.findByRole('status')).textContent).toMatch(/Invitación enviada a sofia/)
+    expect(invoke).toHaveBeenCalledExactlyOnceWith('invitar-propietario', {
+      body: { name: 'Sofía Gómez', email: 'sofia@example.invalid' },
+    })
     expect(save).not.toHaveBeenCalled()
     expect(screen.queryByRole('dialog')).toBeNull()
-    expect((email as HTMLInputElement).value).toBe('')
-    expect(checkbox.checked).toBe(false)
+    expect(screen.getByText(initialKey)).toBeDefined()
+    expect(screen.getByText(/actualice el directorio/)).toBeDefined()
+    expect(screen.getByText(/vence en 24 horas/)).toBeDefined()
+    expect(writeText).not.toHaveBeenCalled()
+    expect(location.href).not.toContain(initialKey)
+    expect(JSON.stringify([localStorage, sessionStorage])).not.toContain(initialKey)
+    fireEvent.click(screen.getByRole('button', { name: 'Copiar clave' }))
+    await screen.findByText(/Clave copiada/)
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(initialKey)
+    fireEvent.click(screen.getByRole('button', { name: 'Ocultar y finalizar' }))
+    expect(screen.queryByText(initialKey)).toBeNull()
+    expect((screen.getByLabelText('Correo electrónico') as HTMLInputElement).value).toBe('')
+    expect((screen.getByRole('checkbox') as HTMLInputElement).checked).toBe(false)
   })
 
-  it('muestra un fallo del envío sin presentar la invitación como exitosa', async () => {
-    vi.mocked(inviteOwner).mockRejectedValueOnce(new Error('No se pudo enviar la invitación.'))
+  it('explica la renovación sin prometer un correo y descarta la clave al cambiar de sección', async () => {
+    invoke.mockResolvedValueOnce({ data: { sent: false, renewed: true, initialKey } })
+    const { review } = prepare()
+    fireEvent.click(review)
+    expect(screen.getByText(/se reemplazará la clave anterior/)).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar invitación' }))
+    expect((await screen.findByRole('status')).textContent).toMatch(/No se envió otra invitación/)
+    expect(screen.getByText(/Olvidé mi contraseña/)).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: 'Copiar clave' }))
+    expect((await screen.findByRole('alert')).textContent).toMatch(/manualmente/)
+    expect(screen.getByText(initialKey)).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: 'Lotes' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Propietarios' }))
+    expect(screen.queryByText(initialKey)).toBeNull()
+  })
+
+  it('descarta la clave al salir de la página incluso si el navegador conserva el documento', async () => {
+    invoke.mockResolvedValueOnce({ data: { sent: true, initialKey } })
     const { review } = prepare()
     fireEvent.click(review)
     fireEvent.click(screen.getByRole('button', { name: 'Enviar invitación' }))
-    expect((await screen.findByRole('alert')).textContent).toMatch(/No se pudo enviar/)
+    await screen.findByText(initialKey)
+    fireEvent(window, new PageTransitionEvent('pagehide', { persisted: true }))
+    fireEvent(window, new PageTransitionEvent('pageshow', { persisted: true }))
+    expect(screen.queryByText(initialKey)).toBeNull()
+  })
+
+  it('protege detalles internos si se interrumpe la solicitud', async () => {
+    invoke.mockRejectedValueOnce(new Error('detalle interno'))
+    const { review } = prepare()
+    fireEvent.click(review)
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar invitación' }))
+    expect((await screen.findByRole('alert')).textContent).toMatch(/conexión/)
+    expect(document.body.textContent).not.toContain('detalle interno')
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
+  it.each([
+    { sent: true },
+    { sent: false, initialKey },
+    { sent: true, renewed: true, initialKey },
+    { sent: true, initialKey: 'valor-inválido' },
+    { sent: false, renewed: true, initialKey: initialKey + 'X' },
+  ])('no muestra la clave ante respuestas inválidas', async (data) => {
+    invoke.mockResolvedValueOnce({ data })
+    const { review } = prepare()
+    fireEvent.click(review)
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar invitación' }))
+    expect((await screen.findByRole('alert')).textContent).toMatch(/No se pudo confirmar/)
+    expect(document.body.textContent).not.toContain(initialKey)
+    expect(document.body.textContent).not.toContain('valor-inválido')
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
+  it('descarta la clave si falta el segundo factor y evita exponer el error interno', async () => {
+    invoke.mockResolvedValueOnce({
+      data: { sent: true, initialKey },
+      error: { context: { status: 403 }, message: initialKey },
+    })
+    const { review } = prepare()
+    fireEvent.click(review)
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar invitación' }))
+    expect((await screen.findByRole('alert')).textContent).toMatch(/segundo factor/)
+    expect(document.body.textContent).not.toContain(initialKey)
     expect(screen.queryByRole('status')).toBeNull()
     expect(screen.getByRole('dialog')).toBeDefined()
   })

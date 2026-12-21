@@ -14,6 +14,8 @@ declare
   admin_basic jsonb := admin_claims || '{"aal":"aal1"}'::jsonb;
   owners uuid[] := array[gen_random_uuid(), gen_random_uuid()];
   owner_emails text[] := array['a-' || owners[1] || '@example.invalid', 'b-' || owners[2] || '@example.invalid'];
+  key_digests text[] := array[repeat('a', 64), repeat('b', 64)];
+  activation_id uuid;
   unknown_email text := 'externo-' || admin_id || '@example.invalid';
   lot_ids uuid[] := array[]::uuid[];
   payment_ids uuid[] := array[]::uuid[];
@@ -78,7 +80,7 @@ begin
     raise exception 'Se esperaba una sesión sin privilegios antes de confirmar el correo';
   end if;
   begin
-    perform public.authorize_owner_invitation(unknown_email);
+    perform public.issue_owner_invitation(unknown_email, key_digests[1]);
     raise exception 'Se autorizó una invitación desde una cuenta no confirmada';
   exception when insufficient_privilege then null;
   end;
@@ -111,7 +113,7 @@ begin
     raise exception 'La sesión de primer factor debe acceder solo a su perfil';
   end if;
   begin
-    perform public.authorize_owner_invitation(unknown_email);
+    perform public.issue_owner_invitation(unknown_email, key_digests[1]);
     raise exception 'Se autorizó una invitación sin segundo factor';
   exception when insufficient_privilege then null;
   end;
@@ -129,20 +131,20 @@ begin
   exception when insufficient_privilege then null;
   end;
   begin
-    perform public.authorize_owner_invitation(admin_email);
+    perform public.issue_owner_invitation(admin_email, key_digests[1]);
     raise exception 'Se pudo invitar a un administrador como propietario';
   exception when unique_violation then null;
   end;
   begin
-    perform public.authorize_owner_invitation('correo sin dominio');
+    perform public.issue_owner_invitation('correo sin dominio', key_digests[1]);
     raise exception 'Se aceptó un destinatario sin dominio';
   exception when invalid_parameter_value then null;
   end;
   for i in 1..2 loop
-    if public.authorize_owner_invitation(upper(owner_emails[i])) is not true then
+    if public.issue_owner_invitation(upper(owner_emails[i]), key_digests[i]) is distinct from 'invite' then
       raise exception 'El administrador no pudo autorizar al propietario %', i;
     end if;
-    if public.authorize_owner_invitation(owner_emails[i]) is not false then
+    if public.issue_owner_invitation(owner_emails[i], repeat('c', 64)) is distinct from 'limited' then
       raise exception 'Faltó limitar los reenvíos inmediatos';
     end if;
   end loop;
@@ -153,8 +155,12 @@ begin
   end if;
 
   -- Una autorización caducada tampoco permite iniciar un alta.
-  insert into private.owner_invitations(email, issued_by, issued_at)
-    values (unknown_email, admin_id, now() - interval '1 day');
+  set local role authenticated;
+  if public.issue_owner_invitation(unknown_email, repeat('d', 64)) is distinct from 'invite' then
+    raise exception 'No se preparó la autorización de prueba';
+  end if;
+  reset role;
+  update private.owner_invitations set issued_at = now() - interval '1 day' where email = unknown_email;
   begin
     insert into auth.users (id, aud, role, email, invited_at, raw_user_meta_data, is_anonymous)
     values (gen_random_uuid(), 'authenticated', 'authenticated', unknown_email, now(), '{}', false);
@@ -180,16 +186,30 @@ begin
     raise exception 'Se habilitó el perfil antes de verificar al invitado';
   end if;
   update auth.users set email_confirmed_at = now() where id = any(owners);
+  if exists (select 1 from public.profiles where id = any(owners)) then
+    raise exception 'Confirmar el correo habilitó el perfil sin cambiar la clave inicial';
+  end if;
+  for i in 1..2 loop
+    set local role service_role;
+    activation_id := public.claim_owner_activation(owners[i], key_digests[i]);
+    reset role;
+    update auth.users set encrypted_password = gen_random_uuid()::text where id = owners[i];
+    set local role service_role;
+    if activation_id is null or public.finish_owner_activation(owners[i], activation_id) is not true then
+      raise exception 'No se completó el cambio de clave del propietario %', i;
+    end if;
+    reset role;
+  end loop;
   if (select count(*) from public.profiles where id = any(owners) and not is_admin) <> 2 then
-    raise exception 'No se crearon los propietarios sin privilegios al confirmar';
+    raise exception 'No se crearon los propietarios sin privilegios al activar';
   end if;
   set local role authenticated;
   if (select count(*) from public.profiles where id = any(owners)) <> 2 then
     raise exception 'El administrador no puede consultar a los propietarios';
   end if;
   begin
-    perform public.authorize_owner_invitation(owner_emails[1]);
-    raise exception 'Se pudo volver a invitar a una cuenta ya confirmada';
+    perform public.issue_owner_invitation(owner_emails[1], repeat('c', 64));
+    raise exception 'Se pudo volver a invitar a una cuenta ya activa';
   exception when unique_violation then null;
   end;
   for i in 1..2 loop
@@ -259,7 +279,8 @@ begin
     other := 3 - i;
     perform set_config('request.jwt.claim.sub', owners[i]::text, true);
     perform set_config('request.jwt.claims', jsonb_build_object(
-      'sub', owners[i], 'role', 'authenticated', 'aal', case when i = 1 then 'aal1' else 'aal2' end
+      'sub', owners[i], 'role', 'authenticated', 'aal', case when i = 1 then 'aal1' else 'aal2' end,
+      'iat', extract(epoch from clock_timestamp())::bigint + 10
     )::text, true);
     set local role authenticated;
     if auth.uid() is distinct from owners[i] or private.is_admin()
@@ -281,7 +302,7 @@ begin
       raise exception 'El titular % recibió permisos para alterar las condiciones', i;
     end if;
     begin
-      perform public.authorize_owner_invitation(unknown_email);
+      perform public.issue_owner_invitation(unknown_email, key_digests[1]);
       raise exception 'Un propietario pudo invitar a otra persona';
     exception when insufficient_privilege then null;
     end;
@@ -343,7 +364,7 @@ begin
   set local role anon;
   if auth.uid() is not null then raise exception 'La sesión anónima conserva una identidad'; end if;
   begin
-    perform public.authorize_owner_invitation(unknown_email);
+    perform public.issue_owner_invitation(unknown_email, key_digests[1]);
     raise exception 'Una sesión anónima pudo invitar a otra persona';
   exception when insufficient_privilege then null;
   end;

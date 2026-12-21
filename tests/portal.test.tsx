@@ -4,7 +4,13 @@ import { cleanup, render, screen, fireEvent, waitFor, act, within } from '@testi
 import Portal from '../components/Portal'
 import { getNews } from '../lib/news'
 import { getPrivate, startDatabase } from '../lib/database'
-import { confirmInvitation } from '../lib/activation'
+import {
+  confirmInvitation,
+  finishActivation,
+  closeActivation,
+  requiresInitialKey,
+  type Invitation,
+} from '../lib/activation'
 import { pesos, planTotal } from '../lib/finance'
 import type { PortalData } from '../lib/portal'
 import { Auth } from '../components/Auth'
@@ -26,7 +32,12 @@ vi.mock('../components/AdminMfa', () => ({
 vi.mock('../components/Admin', () => ({
   Admin: () => <div>Acciones administrativas</div>,
 }))
-vi.mock('../lib/activation', () => ({ confirmInvitation: vi.fn() }))
+vi.mock('../lib/activation', () => ({
+  confirmInvitation: vi.fn(),
+  finishActivation: vi.fn(),
+  closeActivation: vi.fn(),
+  requiresInitialKey: vi.fn(),
+}))
 vi.mock('../lib/database', () => ({
   db: { auth: api, from: rawQuery },
   startDatabase: vi.fn(),
@@ -98,6 +109,9 @@ beforeEach(() => {
   HTMLDialogElement.prototype.close = function () {
     this.open = false
   }
+  vi.mocked(requiresInitialKey).mockResolvedValue(false)
+  vi.mocked(finishActivation).mockResolvedValue(undefined)
+  vi.mocked(closeActivation).mockResolvedValue(undefined)
   api.getSession.mockResolvedValue({ data: { session: null }, error: null })
   api.signOut.mockResolvedValue({ error: null })
   vi.mocked(getNews).mockResolvedValue([bulletin])
@@ -506,53 +520,133 @@ describe('Portal de La Castellana', () => {
     expect(screen.queryByText('Confirmar mi ingreso')).toBeNull()
     return api.onAuthStateChange.mock.calls[0][0]
   }
-  async function completeInvitation() {
+  const initialKey = 'ABCD-EFGH-JKLM-NPQR-STUV'
+  const isolated = {} as Invitation['client']
+  it('retira la sesión de invitación estándar y la conserva solo para el formulario aislado', async () => {
+    window.history.replaceState(
+      null,
+      '',
+      '/#access_token=sesion-prueba&refresh_token=renovar-prueba&type=invite',
+    )
+    vi.mocked(confirmInvitation).mockResolvedValueOnce({
+      client: isolated,
+      email: 'nuevo@example.invalid',
+      needsKey: true,
+    })
+    render(<Portal />)
+    const notify = api.onAuthStateChange.mock.calls[0][0]
+    expect(location.hash).toBe('')
+    act(() => notify('INITIAL_SESSION', null))
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirmar mi correo' }))
+    await screen.findByLabelText(/^Clave inicial/)
+    expect(confirmInvitation).toHaveBeenCalledExactlyOnceWith({
+      access_token: 'sesion-prueba',
+      refresh_token: 'renovar-prueba',
+    })
+    expectNoQueries()
+  })
+  async function inviteDialog() {
     const notify = openInvitation()
     act(() => notify('INITIAL_SESSION', null))
     const modal = within(await screen.findByRole('dialog', { name: 'Confirmar mi ingreso' }))
     expect(confirmInvitation).not.toHaveBeenCalled()
+    expect(modal.queryByLabelText(/^Nueva contraseña/)).toBeNull()
+    return modal
+  }
+  async function completeInvitation(needsKey = true) {
+    vi.mocked(confirmInvitation).mockResolvedValueOnce({
+      client: isolated,
+      needsKey,
+      email: 'nuevo@example.invalid',
+    })
+    const modal = await inviteDialog()
+    fireEvent.click(modal.getByRole('button', { name: 'Confirmar mi correo' }))
+    await modal.findByText(/Correo confirmado/)
+    expect(confirmInvitation).toHaveBeenCalledExactlyOnceWith(token)
+    if (needsKey)
+      fireEvent.change(modal.getByLabelText(/^Clave inicial/), { target: { value: initialKey } })
+    else expect(modal.queryByLabelText(/^Clave inicial/)).toBeNull()
     fireEvent.change(modal.getByLabelText(/^Nueva contraseña/), { target: { value: password } })
     fireEvent.change(modal.getByLabelText(/Repetir contraseña/), { target: { value: password } })
     return modal
   }
 
-  it('espera la sesión inicial y una contraseña repetida antes de confirmar, sin iniciar sesión', async () => {
-    vi.mocked(confirmInvitation).mockResolvedValueOnce()
+  it('exige confirmar correo, clave inicial y contraseña repetida antes de ingresar', async () => {
     const modal = await completeInvitation()
-    const confirm = modal.getByRole('button', { name: 'Confirmar mi ingreso' })
+    const confirm = modal.getByRole('button', { name: 'Guardar contraseña' })
     fireEvent.change(modal.getByLabelText(/Repetir contraseña/), {
       target: { value: password + '0' },
     })
     fireEvent.click(confirm)
     expect(modal.getByRole('alert').textContent).toMatch(/no coinciden/)
-    expect(confirmInvitation).not.toHaveBeenCalled()
+    expect(finishActivation).not.toHaveBeenCalled()
     fireEvent.change(modal.getByLabelText(/Repetir contraseña/), { target: { value: password } })
     fireEvent.click(confirm)
-    await modal.findByRole('heading', { name: 'Ingreso confirmado' })
+    await modal.findByRole('heading', { name: 'Ingreso confirmado' }, { timeout: 3000 })
     expect(modal.getByText('Ya puede ingresar con su correo y contraseña.')).toBeDefined()
-    expect(confirmInvitation).toHaveBeenCalledExactlyOnceWith(token, password)
-    expect(getPrivate).not.toHaveBeenCalled()
+    expect(finishActivation).toHaveBeenCalledExactlyOnceWith(isolated, password, initialKey)
+    expect(closeActivation).toHaveBeenCalledExactlyOnceWith(isolated)
+    expectNoQueries()
     expect(api.signInWithPassword).not.toHaveBeenCalled()
     fireEvent.click(modal.getByRole('button', { name: 'Ingresar' }))
     expect(modal.getByRole('heading', { name: 'Ingresar a mi cuenta' })).toBeDefined()
     expect((modal.getByLabelText(/^Contraseña/) as HTMLInputElement).value).toBe('')
   })
 
-  it('permite corregir una contraseña de más de 72 bytes antes de usar el enlace', async () => {
+  it('permite corregir una clave errónea sin volver a consumir el enlace y cierra al salir', async () => {
     const modal = await completeInvitation()
-    const submit = modal.getByRole('button', { name: 'Confirmar mi ingreso' })
+    vi.mocked(finishActivation).mockRejectedValueOnce(new Error('Revise su clave inicial.'))
+    fireEvent.click(modal.getByRole('button', { name: 'Guardar contraseña' }))
+    expect((await modal.findByRole('alert')).textContent).toContain('Revise su clave')
+    expect(modal.getByLabelText(/^Clave inicial/)).toBeDefined()
+    expect(confirmInvitation).toHaveBeenCalledOnce()
+    expectNoQueries()
+    fireEvent.click(modal.getByRole('button', { name: 'Cerrar' }))
+    expect(closeActivation).toHaveBeenCalledExactlyOnceWith(isolated)
+  })
+
+  it('permite corregir una contraseña de más de 72 bytes en la invitación administrativa', async () => {
+    const modal = await completeInvitation(false)
+    const submit = modal.getByRole('button', { name: 'Guardar contraseña' })
     for (const field of [/^Nueva contraseña/, /Repetir contraseña/]) {
       fireEvent.change(modal.getByLabelText(field), { target: { value: 'ñ'.repeat(37) } })
     }
     fireEvent.click(submit)
     expect(modal.getByRole('alert').textContent).toMatch(/72 bytes/)
-    expect(confirmInvitation).not.toHaveBeenCalled()
+    expect(finishActivation).not.toHaveBeenCalled()
     for (const field of [/^Nueva contraseña/, /Repetir contraseña/]) {
       fireEvent.change(modal.getByLabelText(field), { target: { value: 'ñ'.repeat(36) } })
     }
     fireEvent.click(submit)
-    await modal.findByRole('heading', { name: 'Ingreso confirmado' })
-    expect(confirmInvitation).toHaveBeenCalledExactlyOnceWith(token, 'ñ'.repeat(36))
+    await modal.findByRole('heading', { name: 'Ingreso confirmado' }, { timeout: 3000 })
+    expect(finishActivation).toHaveBeenCalledExactlyOnceWith(isolated, 'ñ'.repeat(36), null)
+  })
+
+  it.each(['INITIAL_SESSION', 'PASSWORD_RECOVERY', 'SIGNED_IN'])(
+    'una sesión %s pendiente exige clave antes de consultar el portal',
+    async (event) => {
+      vi.mocked(requiresInitialKey).mockResolvedValueOnce(true)
+      render(<Portal />)
+      const notify = api.onAuthStateChange.mock.calls[0][0]
+      act(() => notify(event, { user: { id: 'a' } }))
+      const modal = within(await screen.findByRole('dialog', { name: 'Cambiar clave inicial' }))
+      expect(modal.getByLabelText(/^Clave inicial/)).toBeDefined()
+      expectNoQueries()
+      fireEvent.click(modal.getByRole('button', { name: 'Cerrar' }))
+      expect(api.signOut).toHaveBeenCalledWith({ scope: 'local' })
+      expectNoQueries()
+    },
+  )
+
+  it('si falla la comprobación de activación no monta el portal privado', async () => {
+    vi.mocked(requiresInitialKey).mockRejectedValueOnce(new Error('sin conexión'))
+    render(<Portal />)
+    const notify = api.onAuthStateChange.mock.calls[0][0]
+    act(() => notify('INITIAL_SESSION', { user: { id: 'a' } }))
+    expect((await screen.findByRole('alert')).textContent).toMatch(/verificar la activación/)
+    expectNoQueries()
+    fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }))
+    await screen.findByText('Hola, Titular')
   })
 
   it('mantiene la sesión activa y pide volver a abrir la invitación tras salir', () => {
@@ -564,12 +658,12 @@ describe('Portal de La Castellana', () => {
   })
 
   it('no consume la invitación si apareció una sesión en otra pestaña', async () => {
-    const modal = await completeInvitation()
+    const modal = await inviteDialog()
     api.getSession.mockResolvedValueOnce({
       data: { session: { user: { id: 'otra-persona' } } },
       error: null,
     })
-    fireEvent.click(modal.getByRole('button', { name: 'Confirmar mi ingreso' }))
+    fireEvent.click(modal.getByRole('button', { name: 'Confirmar mi correo' }))
     expect((await modal.findByRole('alert')).textContent).toMatch(/Cierre sesión/)
     expect(confirmInvitation).not.toHaveBeenCalled()
   })
@@ -585,10 +679,10 @@ describe('Portal de La Castellana', () => {
 
   it('muestra el error de una invitación caducada y evita volver a enviarla', async () => {
     vi.mocked(confirmInvitation).mockRejectedValueOnce(new Error('La invitación ya venció.'))
-    const modal = await completeInvitation()
-    fireEvent.click(modal.getByRole('button', { name: 'Confirmar mi ingreso' }))
+    const modal = await inviteDialog()
+    fireEvent.click(modal.getByRole('button', { name: 'Confirmar mi correo' }))
     expect((await modal.findByRole('alert')).textContent).toMatch(/ya venció/)
-    expect(modal.queryByRole('button', { name: 'Confirmar mi ingreso' })).toBeNull()
+    expect(modal.queryByRole('button', { name: 'Confirmar mi correo' })).toBeNull()
     expect(confirmInvitation).toHaveBeenCalledOnce()
   })
   it('registra la recuperación al iniciar el cliente y mantiene el diálogo al restaurar la sesión', async () => {
