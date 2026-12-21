@@ -23,6 +23,7 @@ const api = vi.hoisted(() => ({
   signInWithPassword: vi.fn(),
   signOut: vi.fn(),
   resetPasswordForEmail: vi.fn(),
+  exchangeCodeForSession: vi.fn(),
 }))
 vi.mock('../components/AdminMfa', () => ({
   AdminMfa: ({ onVerified }: { onVerified: () => void }) => (
@@ -717,5 +718,65 @@ describe('Portal de La Castellana', () => {
     act(() => notify('INITIAL_SESSION', null))
     expect(screen.getByText(/mismo navegador/)).toBeDefined()
     expect(location.search).toBe('')
+  })
+  it('retira el error de enlace usado y deja iniciar otra recuperación', async () => {
+    window.history.replaceState(
+      null,
+      '',
+      '/#error=access_denied&error_code=otp_expired&error_description=ejemplo',
+    )
+    render(<Portal />)
+    const alert = screen.getByRole('alert')
+    expect(alert.textContent).toMatch(/venció o ya se utilizó/)
+    expect(location.hash).toBe('')
+    fireEvent.click(within(alert).getByRole('button', { name: 'Recuperar contraseña' }))
+    await screen.findByRole('dialog', { name: 'Recuperar contraseña' })
+    expect(api.resetPasswordForEmail).not.toHaveBeenCalled()
+    expectNoQueries()
+  })
+  it('solo canjea el código del retorno PKCE y nunca abre una dirección pegada', async () => {
+    window.history.replaceState(null, '', '/#recuperar')
+    render(<Portal />)
+    const notify = api.onAuthStateChange.mock.calls[0][0]
+    act(() => notify('INITIAL_SESSION', null))
+    const modal = within(await screen.findByRole('dialog', { name: 'Recuperar contraseña' }))
+    api.resetPasswordForEmail.mockResolvedValueOnce({ error: null })
+    fireEvent.change(modal.getByLabelText(/Correo electrónico/), {
+      target: { value: 'cuenta@example.invalid' },
+    })
+    fireEvent.click(modal.getByText('Enviar enlace'))
+    fireEvent.click(await modal.findByText('El enlace no abrió el portal'))
+    const field = modal.getByLabelText('Dirección de retorno o código') as HTMLInputElement
+    const next = modal.getByRole('button', { name: 'Continuar recuperación' })
+    const code = 'a8b56c10-549e-4063-943c-8bbf3b7ec6a1'
+    for (const value of [
+      'http://localhost:3000/#error=access_denied&error_code=otp_expired',
+      'https://example.invalid/?code=' + code,
+      'http://localhost:3000/?code=' + code + '&code=' + code,
+      'http://localhost:3000/#access_token=ejemplo&type=invite',
+      'https://www.cravosurenergia.com/#activar=' + token,
+    ]) {
+      fireEvent.change(field, { target: { value } })
+      fireEvent.click(next)
+      expect(field.value).toBe('')
+      expect(modal.getByRole('alert')).toBeDefined()
+    }
+    expect(api.exchangeCodeForSession).not.toHaveBeenCalled()
+    api.exchangeCodeForSession.mockResolvedValueOnce({ error: { code: 'missing_verifier' } })
+    fireEvent.change(field, { target: { value: 'http://localhost:3000/?code=' + code } })
+    fireEvent.click(next)
+    await modal.findByText(/No se pudo validar el código/)
+    expect(api.exchangeCodeForSession).toHaveBeenCalledExactlyOnceWith(code)
+    expect(location.hash).toBe('#recuperar')
+    expectNoQueries()
+    api.exchangeCodeForSession.mockImplementationOnce(async () => {
+      const session = { user: { id: 'a' } }
+      notify('PASSWORD_RECOVERY', session)
+      return { data: { session }, error: null }
+    })
+    fireEvent.change(field, { target: { value: 'http://localhost:3000/?code=' + code } })
+    fireEvent.click(next)
+    await screen.findByRole('dialog', { name: 'Nueva contraseña' })
+    expect(location.href).not.toContain(code)
   })
 })

@@ -62,7 +62,7 @@ export async function confirmInvitation(proof: InvitationProof): Promise<Invitat
     if (!data.user?.email_confirmed_at || !data.user.email)
       throw new Error('No se pudo confirmar el correo. Contacte a la administración.')
     const needsKey = await requiresInitialKey(client)
-    if (!needsKey && typeof proof !== 'string') {
+    if (!needsKey) {
       const check = await client.rpc('reserved_admin_setup')
       if (check.error || check.data !== true)
         throw new Error('Esta cuenta no tiene una invitación pendiente. Ingrese desde el portal.')

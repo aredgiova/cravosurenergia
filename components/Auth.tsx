@@ -2,6 +2,7 @@
 import { useRef, useEffect, useState, type FormEvent } from 'react'
 import { X, Eye, EyeOff, MailCheck, KeyRound, CircleCheck } from 'lucide-react'
 import { db } from '../lib/database'
+import { RecoveryReturn } from './RecoveryReturn'
 import {
   confirmInvitation,
   finishActivation,
@@ -183,7 +184,7 @@ export function Auth({ mode, close, takeInvitation, activated }: AuthProps) {
         const { error } = await db.auth.resetPasswordForEmail(address, { redirectTo })
         if (error) throw error
         setMessage(
-          'Si existe una cuenta con ese correo, recibirá un enlace. Ábralo en este navegador para cambiar la contraseña.',
+          'Si existe una cuenta con ese correo, recibirá un enlace. Mantenga esta pestaña abierta y abra el correo más reciente en este mismo navegador.',
         )
       } else {
         const { error } = await db.auth.updateUser({ password })
@@ -231,9 +232,15 @@ export function Auth({ mode, close, takeInvitation, activated }: AuthProps) {
               : titles[step]}
         </h2>
         {message ? (
-          <div className="stack success" role="status">
+          <div className="stack success">
             {activating ? <CircleCheck size={40} aria-hidden="true" /> : <MailCheck />}
-            <p>{message}</p>
+            <p role="status">{message}</p>
+            {step === 'forgot' && <RecoveryReturn />}
+            {step === 'forgot' && (
+              <button type="button" className="link" onClick={() => switchTo('forgot')}>
+                Solicitar otro enlace
+              </button>
+            )}
             <button className="btn" onClick={() => (setting ? close() : switchTo('login'))}>
               {setting ? 'Listo' : 'Ingresar'}
             </button>

@@ -218,7 +218,7 @@ describe('Activación aislada', () => {
   it.each([true, false])(
     'consulta la necesidad de clave por RPC y mantiene aislada la sesión (%s)',
     async (needsKey) => {
-      client.rpc.mockResolvedValue({ data: needsKey, error: null })
+      client.rpc.mockResolvedValueOnce({ data: needsKey, error: null })
       const invitation = await confirmInvitation(hash)
       expect(createClient).toHaveBeenCalledExactlyOnceWith(settings.url, 'public-test', {
         auth: {
@@ -232,7 +232,9 @@ describe('Activación aislada', () => {
         token_hash: hash,
         type: 'invite',
       })
-      expect(client.rpc).toHaveBeenCalledExactlyOnceWith('owner_activation_required')
+      expect(client.rpc).toHaveBeenNthCalledWith(1, 'owner_activation_required')
+      expect(client.rpc).toHaveBeenCalledTimes(needsKey ? 1 : 2)
+      if (!needsKey) expect(client.rpc).toHaveBeenLastCalledWith('reserved_admin_setup')
       expect(invitation.client).toBe(client)
       expect(invitation.email).toBe(body.email)
       expect(invitation.needsKey).toBe(needsKey)
@@ -243,6 +245,13 @@ describe('Activación aislada', () => {
       expect(client.auth.signOut).toHaveBeenCalledExactlyOnceWith({ scope: 'local' })
     },
   )
+  it('una invitación de marca tampoco permite repetir el alta del administrador', async () => {
+    client.rpc.mockResolvedValue({ data: false, error: null })
+    await expect(confirmInvitation(hash)).rejects.toThrow(/invitación pendiente/)
+    expect(client.rpc).toHaveBeenLastCalledWith('reserved_admin_setup')
+    expect(client.auth.signOut).toHaveBeenCalledOnce()
+    expect(client.auth.updateUser).not.toHaveBeenCalled()
+  })
   it.each([{ data: null }, { data: 'false' }, { data: false, error: { code: '42501' } }])(
     'ante una respuesta ambigua bloquea la cuenta y cierra la sesión de invitación (%#)',
     async (result) => {

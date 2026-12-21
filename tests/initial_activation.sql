@@ -9,6 +9,12 @@ declare
   admin_email text := administrator || '@example.invalid';
   recipient_email text := recipient_id || '@example.invalid';
   admin_claims jsonb := jsonb_build_object('sub', administrator, 'role', 'authenticated', 'aal', 'aal2');
+  invite_session uuid := gen_random_uuid();
+  factor_id uuid := gen_random_uuid();
+  invite_claims jsonb := jsonb_build_object(
+    'sub', administrator, 'role', 'authenticated', 'aal', 'aal1', 'session_id', invite_session,
+    'amr', jsonb_build_array(jsonb_build_object('method', 'otp', 'timestamp', floor(extract(epoch from now()))))
+  );
   owner_claims jsonb := jsonb_build_object('sub', recipient_id, 'role', 'authenticated', 'aal', 'aal1');
   old_claims jsonb := owner_claims || jsonb_build_object('iat', extract(epoch from now())::bigint - 60);
   first_digest text := repeat('a', 64);
@@ -42,6 +48,9 @@ begin
     end if;
   end loop;
   if has_function_privilege('anon', 'public.issue_owner_invitation(text,text)', 'EXECUTE')
+     or has_function_privilege('anon', 'public.reserved_admin_setup()', 'EXECUTE')
+     or has_function_privilege('authenticated', 'private.close_admin_setup()', 'EXECUTE')
+     or has_any_column_privilege('authenticated', 'private.admin_access', 'SELECT, INSERT, UPDATE')
      or has_function_privilege('anon', 'public.owner_activation_required()', 'EXECUTE')
      or has_any_column_privilege('authenticated', 'private.owner_invitations', 'SELECT, INSERT, UPDATE') then
     raise exception 'Permisos excesivos sobre invitaciones o claves de activación';
@@ -52,19 +61,68 @@ begin
   insert into public.project_updates(title, body, stage)
     values ('Aviso de prueba', 'Aviso exclusivo de las cuentas activadas.', 1) returning id into news_id;
   insert into private.admin_access(email) values (admin_email);
-  insert into auth.users(id, aud, role, email, invited_at, email_confirmed_at, is_anonymous)
-    values (administrator, 'authenticated', 'authenticated', admin_email, now(), now(), false);
+  insert into auth.users(id, aud, role, email, invited_at, is_anonymous)
+    values (administrator, 'authenticated', 'authenticated', admin_email, now()-interval '2 hours', false);
+  -- El servicio asigna una contraseña aleatoria antes de confirmar la invitación.
+  update auth.users set encrypted_password=gen_random_uuid()::text where id=administrator;
   perform set_config('request.jwt.claim.sub', administrator::text, true);
-  perform set_config('request.jwt.claims', admin_claims::text, true);
+  perform set_config('request.jwt.claims', invite_claims::text, true);
   set local role authenticated;
-  if public.owner_activation_required() is not false or not private.is_admin() then
-    raise exception 'El primer administrador quedó sujeto a una invitación de propietario';
+  if public.reserved_admin_setup() then raise exception 'Se aceptó un correo sin confirmar'; end if;
+  reset role;
+  update auth.users set email_confirmed_at=now() where id=administrator;
+  set local role authenticated;
+  if public.reserved_admin_setup() then raise exception 'Se aceptó una sesión inexistente'; end if;
+  reset role;
+  insert into auth.sessions(id,user_id,created_at,updated_at)
+    values (invite_session,administrator,now(),now());
+  set local role authenticated;
+  if public.owner_activation_required() or private.is_admin() or not public.reserved_admin_setup() then
+    raise exception 'La sesión de invitación debe permitir elegir contraseña sin permisos de administración';
   end if;
-  if not public.reserved_admin_setup() then raise exception 'No se reconoció la reserva'; end if;
+  foreach test_claims in array array[
+    invite_claims - 'amr',
+    invite_claims || '{"aal":"aal2"}',
+    invite_claims || jsonb_build_object('session_id',gen_random_uuid()),
+    jsonb_set(invite_claims,'{amr,0,method}','"password"'),
+    jsonb_set(invite_claims,'{amr,0,method}','"recovery"'),
+    jsonb_set(invite_claims,'{amr,0,timestamp}',to_jsonb(extract(epoch from now())::bigint+20)),
+    jsonb_set(invite_claims,'{amr,0,timestamp}','"inválido"'),
+    jsonb_set(invite_claims,'{amr,1}','{"method":"totp"}')
+  ] loop
+    perform set_config('request.jwt.claims',test_claims::text,true);
+    if public.reserved_admin_setup() then raise exception 'Se aceptó una sesión ajena a la invitación'; end if;
+  end loop;
+  perform set_config('request.jwt.claims',invite_claims::text,true);
+  reset role;
+  insert into auth.mfa_factors(id,user_id,factor_type,status,created_at,updated_at)
+    values (factor_id,administrator,'totp','verified',now(),now());
+  set local role authenticated;
+  if public.reserved_admin_setup() then raise exception 'Se aceptó una cuenta con MFA verificado'; end if;
+  reset role;
+  delete from auth.mfa_factors where id=factor_id;
+  update auth.sessions set created_at=now()+interval '1 minute' where id=invite_session;
+  set local role authenticated;
+  if public.reserved_admin_setup() then raise exception 'Se aceptó una sesión posterior a la invitación'; end if;
+  reset role;
+  update auth.sessions set created_at=now()-interval '90 minutes' where id=invite_session;
+  update auth.users set email_confirmed_at=now()-interval '90 minutes' where id=administrator;
+  perform set_config('request.jwt.claims',jsonb_set(invite_claims,'{amr,0,timestamp}',
+    to_jsonb(extract(epoch from now()-interval '90 minutes')::bigint))::text,true);
+  set local role authenticated;
+  if public.reserved_admin_setup() then raise exception 'Se aceptó una sesión de invitación vencida'; end if;
+  reset role;
+  update auth.sessions set created_at=now() where id=invite_session;
+  update auth.users set email_confirmed_at=now() where id=administrator;
+  perform set_config('request.jwt.claims',invite_claims::text,true);
+  set local role authenticated;
+  if not public.reserved_admin_setup() then raise exception 'Se cerró prematuramente el alta'; end if;
   reset role;
   update auth.users set encrypted_password='valor_ficticio' where id=administrator;
   set local role authenticated;
   if public.reserved_admin_setup() then raise exception 'Se repitió el alta de administración'; end if;
+  perform set_config('request.jwt.claims', admin_claims::text, true);
+  if not private.is_admin() then raise exception 'El administrador con MFA perdió sus permisos'; end if;
   begin
     perform public.issue_owner_invitation(recipient_email, 'formato inválido');
     raise exception 'Se aceptó un resumen de clave inválido';

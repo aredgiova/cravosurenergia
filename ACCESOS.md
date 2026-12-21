@@ -27,8 +27,12 @@ El despliegue de Next.js en Vercel no modifica Supabase Auth. En un proyecto nue
 
 ## Si la persona no consigue ingresar
 
+El [formulario de recuperación](https://www.cravosurenergia.com/#recuperar) sirve también para la primera cuenta administrativa si se confirmó el correo y se cerró la página antes de guardar la contraseña. Mantenga abierta esa pestaña. El correo se debe abrir en el mismo navegador y perfil que inició la solicitud. La clave aleatoria que Auth guarda al confirmar la invitación no acredita que el administrador haya creado su contraseña personal.
+
 | Situación | Qué hacer |
 | --- | --- |
+| El enlace muestra `otp_expired` | El enlace ya se usó o venció. Si el correo ya fue confirmado, solicite recuperación. Evite volver a abrir la invitación anterior. |
+| La recuperación abre `localhost:3000` y contiene `?code=` | Vuelva a la pestaña que solicitó la recuperación, abra **El enlace no abrió el portal** y pegue allí la dirección del retorno reciente. El portal verifica el código con Supabase desde el navegador de origen. Nunca entregue direcciones, códigos ni capturas a soporte. |
 | No ha confirmado su correo y el enlace venció o se perdió | Verifique la dirección y repita el formulario de invitación. Entregue la nueva clave por separado. |
 | Confirmó su correo y cerró la ventana antes de guardar su contraseña | Use **Olvidé mi contraseña** y abra el enlace en el mismo navegador y dispositivo. El portal volverá a pedir la clave inicial. |
 | Confirmó el correo pero perdió la clave inicial o esta venció | Tras verificar su identidad, repita el formulario con el mismo correo. Solo se renueva la clave, sin enviar otra invitación. Si cerró la ventana, use **Olvidé mi contraseña** para continuar. |
@@ -37,6 +41,8 @@ El despliegue de Next.js en Vercel no modifica Supabase Auth. En un proyecto nue
 Cada renovación invalida la clave anterior. Espere al menos un minuto entre solicitudes para el mismo correo. Si el propietario falla ocho veces al escribir la clave en un período de 15 minutos, debe esperar a que termine ese período para volver a intentarlo.
 
 Si hay una sesión abierta de otra persona, ciérrela antes de abrir el enlace. Si el correo no llega, revise el remitente, la carpeta de spam, los límites de envío y los registros de Auth. Antes de invitar en volumen, pruebe la entrega, la activación y la recuperación con un destinatario autorizado.
+
+Si aparece `localhost`, el operador debe revisar **Authentication → URL Configuration** en el proyecto de producción. Use `https://www.cravosurenergia.com/` en **Site URL** y en **Redirect URLs**. Guarde los cambios y genere un enlace nuevo. El archivo `supabase/config.toml` del repositorio y los despliegues de Vercel no aplican esos ajustes al servicio alojado.
 
 ## Gestionar lotes
 

@@ -66,6 +66,9 @@ export default function Portal() {
           setSessionError('El enlace de invitación está incompleto. Pida otro a la administración.')
         }
         if (ready) openInvitation(!!uid.current)
+      } else if (!uid.current && location.hash === '#recuperar') {
+        invitation.current = null
+        setAuth('forgot')
       } else if (
         !uid.current &&
         ['#registro', '#ingresar', '#cuenta', '#administracion'].includes(location.hash)
@@ -111,8 +114,10 @@ export default function Portal() {
       }
       if (!session) return
       const userId = session.user.id
-      if (event === 'PASSWORD_RECOVERY') setAuth('reset')
-      else setAuth((mode) => (mode === 'login' ? null : mode))
+      if (event === 'PASSWORD_RECOVERY') {
+        if (location.hash === '#recuperar') history.replaceState(null, '', '#resumen')
+        setAuth('reset')
+      } else setAuth((mode) => (mode === 'login' ? null : mode))
       if (uid.current === userId) {
         if (['USER_UPDATED', 'TOKEN_REFRESHED', 'SIGNED_IN'].includes(event))
           setRevision((n) => n + 1)
@@ -125,9 +130,15 @@ export default function Portal() {
       setPublic(publicSection())
       if (!publicSection()) window.scrollTo(0, 0)
     })
-    if (new URLSearchParams(location.search).has('error') || location.hash.startsWith('#error=')) {
+    const query = new URLSearchParams(location.search)
+    const hash = new URLSearchParams(location.hash.slice(1))
+    if (query.has('error') || hash.has('error')) {
+      const expired = (query.get('error_code') ?? hash.get('error_code')) === 'otp_expired'
+      history.replaceState(null, '', location.pathname)
       setSessionError(
-        'El enlace de acceso expiró o ya se utilizó. Solicite uno nuevo para continuar.',
+        expired
+          ? 'Este enlace venció o ya se utilizó. Si confirmó su correo, puede recuperar su contraseña.'
+          : 'No se pudo completar el acceso. Solicite otro enlace desde el portal.',
       )
     }
     return () => {
@@ -187,7 +198,18 @@ export default function Portal() {
     <>
       {sessionError && (
         <p className="session-alert" role="alert">
-          {sessionError}
+          {sessionError}{' '}
+          {!id && (
+            <button
+              className="link"
+              onClick={() => {
+                setSessionError('')
+                setAuth('forgot')
+              }}
+            >
+              Recuperar contraseña
+            </button>
+          )}
         </p>
       )}
       {status === 'error' ? (
@@ -242,7 +264,7 @@ export default function Portal() {
             invitation.current = null
             setAuth(null)
             if (
-              ['#registro', '#ingresar'].includes(location.hash) ||
+              ['#registro', '#ingresar', '#recuperar'].includes(location.hash) ||
               (!uid.current && ['#cuenta', '#administracion'].includes(location.hash))
             )
               history.replaceState(null, '', uid.current ? '#resumen' : '#inicio')

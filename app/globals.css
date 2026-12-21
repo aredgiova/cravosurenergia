@@ -863,6 +863,19 @@ dialog::backdrop {
 .success > svg {
   color: var(--deep);
 }
+.recovery-return {
+  border: 1px solid #c8dfdb;
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+.recovery-return summary {
+  color: var(--deep);
+  font-weight: 650;
+  cursor: pointer;
+}
+.recovery-return form {
+  margin-top: 12px;
+}
 .drawer {
   margin: 0;
   height: 100dvh;
