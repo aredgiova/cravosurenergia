@@ -112,7 +112,7 @@ export function SitePlan({ open, onOpen, onClose }: Props) {
             Casanare. Seleccione los puntos del plano para recorrer sus calles y glorietas.
           </p>
           <button onClick={onOpen} className={styles.start}>
-            Explorar el plano <ArrowRight size={18} />
+            Recorrer el plano <ArrowRight size={18} />
           </button>
           <a href={mapURL} target="_blank" rel="noopener noreferrer" className={styles.google}>
             Ver sector en Google Maps <ArrowUpRight size={18} />

@@ -162,6 +162,28 @@ describe('Portal de La Castellana', () => {
     expectNoQueries()
   })
 
+  it('abre el visor local solo al pedirlo y lo descarga al cerrar sin consultar el portal', () => {
+    render(<Portal />)
+    const href = screen.getByRole('link', { name: 'Recorrido en 3D' }).getAttribute('href')
+    expect(href).toBe('#recorrido-3d')
+    const section = document.getElementById('recorrido-3d')!
+    const viewer = () => section.querySelector('iframe')
+    expect(viewer()).toBeNull()
+    for (const [name, query] of [
+      ['Explorar en 3D', ''],
+      ['Buscar lote', '?buscar=1'],
+      ['Recorrer etapa 1', '?etapa=1'],
+      ['Recorrer etapa 2', '?etapa=2'],
+    ]) {
+      fireEvent.click(within(section).getByRole('link', { name }))
+      expect(viewer()?.getAttribute('src')).toBe('/recorrido-castellana/index.html' + query)
+      fireEvent.click(screen.getByRole('button', { name: 'Cerrar recorrido en 3D' }))
+      expect(viewer()).toBeNull()
+    }
+    expectPublicOnly()
+    expectNoQueries()
+  })
+
   it('cambia las imágenes y recorre el plano completo sin solicitar datos de cuenta', () => {
     render(<Portal />)
     for (const title of ['El regreso a casa', 'Cravo Sur Energía', 'La Castellana']) {
@@ -188,6 +210,7 @@ describe('Portal de La Castellana', () => {
   it.each([
     '',
     '#inicio',
+    '#recorrido-3d',
     '#inversion',
     '#proyecto',
     '#ayuda',

@@ -13,6 +13,7 @@ import {
   Map as MapIcon,
   MapPin,
 } from 'lucide-react'
+import { VirtualTour } from './VirtualTour'
 import { SitePlan } from './SitePlan'
 import styles from './Landing.module.css'
 
@@ -125,10 +126,10 @@ export default function Landing({ onAccess, signedIn }: LandingProps) {
                 <a className={styles.primary} href={current.href}>
                   {current.cta} <ArrowDown size={19} />
                 </a>
-                <button className={styles.outline} onClick={() => setTour(true)}>
-                  <MapIcon size={19} />
-                  Recorrer el plano
-                </button>
+                <a className={styles.outline} href="#recorrido-3d">
+                  <MapIcon size={19} aria-hidden />
+                  Recorrido en 3D
+                </a>
               </div>
             </div>
             <div className={styles.controls}>
@@ -158,6 +159,7 @@ export default function Landing({ onAccess, signedIn }: LandingProps) {
             </div>
           </div>
         </section>
+        <VirtualTour />
         <section id="la-castellana" className={styles.split}>
           <div className={styles.article}>
             <p className={styles.label}>El proyecto</p>

@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="es-CO">
+<head>
+<meta charset="utf-8"><meta name="robots" content="noindex,nofollow"><meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#062b33"><title>La Castellana · Recorrido virtual | Cravo Sur Energía</title>
+<link rel="stylesheet" href="visor.css"><link rel="icon" href="icono.svg" type="image/svg+xml">
+</head>
+<body>
+<header>
+  <img src="logo.svg" class="marca" alt="Cravo Sur Energía">
+  <div class="place"><h1>La Castellana</h1><span>Yopal, Casanare</span></div>
+  <div class="actions"><button id="luz" aria-label="Cambiar a vista de día" title="Cambiar iluminación"><i data-icon="sun"></i><span>Día</span></button><button id="ayuda" aria-label="Cómo recorrer" title="Cómo recorrer"><i data-icon="help"></i><span>Cómo recorrer</span></button><button id="full" aria-label="Pantalla completa" title="Pantalla completa"><i data-icon="full"></i></button></div>
+</header>
+<main id="mapa">
+ <canvas id="vista" tabindex="0" aria-label="Recorrido de La Castellana. Usa las flechas para avanzar y girar. Con A y D te desplazas a los lados."></canvas>
+ <div id="markers"><button id="et1" class="etapa" title="Explorar etapa 1">Etapa 1</button><button id="et2" class="etapa" title="Explorar etapa 2">Etapa 2</button><div id="pin"></div></div>
+ <nav class="modes panel" aria-label="Vista del proyecto"><button id="aerea" aria-pressed="true"><i data-icon="map"></i>Vista aérea</button><button id="andar" aria-pressed="false"><i data-icon="walk"></i>A pie</button></nav>
+ <button id="buscar" class="panel" aria-expanded="true"><i data-icon="search"></i><span>Buscar lote</span></button>
+ <section class="panel" id="panel" aria-label="Buscador de lotes">
+  <div class="cab"><h2 id="titulo">Ubica tu lote</h2><button id="cerrar" aria-label="Cerrar buscador" title="Cerrar"><i data-icon="x"></i></button></div>
+  <form id="form">
+   <div class="fases"><button type="button" data-phase="1" aria-pressed="true">Etapa 1</button><button type="button" data-phase="2" aria-pressed="false">Etapa 2</button></div>
+   <div class="cols">
+    <label>Manzana<span class="opt"><select id="mz" required aria-label="Manzana"></select><i data-icon="down"></i></span></label>
+    <label>Lote<span class="opt"><select id="lt" required aria-label="Lote"></select><i data-icon="down"></i></span></label>
+   </div>
+   <button id="locate" class="primary" type="submit"><i data-icon="locate"></i>Ubicar lote</button>
+   <button type="button" id="ejemplo">Probar con A11 · Lote 7</button>
+  </form>
+  <div id="result" hidden>
+    <p id="detalle"></p>
+    <button type="button" id="go" class="primary"><i data-icon="walk"></i><span>Ver desde la vía</span></button>
+    <div class="pair"><button id="focus"><i data-icon="locate"></i>Centrar</button><button id="otro"><i data-icon="search"></i>Otro lote</button></div>
+  </div>
+ </section>
+ <div class="tools panel"><button id="home" aria-label="Ver todo el proyecto" title="Ver todo el proyecto"><i data-icon="home"></i></button><span class="sep"></span><button id="plus" aria-label="Acercar" title="Acercar"><i data-icon="plus"></i></button><button id="minus" aria-label="Alejar" title="Alejar"><i data-icon="minus"></i></button><span class="sep"></span><button id="ccw" title="Girar a la izquierda" aria-label="Girar a la izquierda"><i data-icon="ccw"></i></button><button id="cw" title="Girar a la derecha" aria-label="Girar a la derecha"><i data-icon="cw"></i></button></div>
+ <button id="mini" class="panel" title="Toca para desplazarte por el plano" aria-label="Minimapa de ubicación. Toca para desplazarte por el proyecto"><canvas id="overview" width="420" height="274"></canvas></button>
+ <div id="pad" aria-label="Desplazamiento"><button data-dir="forward" aria-label="Avanzar"><i data-icon="up"></i></button><button data-dir="left" aria-label="Izquierda"><i data-icon="left"></i></button><button data-dir="right" aria-label="Derecha"><i data-icon="right"></i></button><button data-dir="back" aria-label="Retroceder"><i data-icon="down"></i></button></div>
+ <div class="hint" id="tip"></div>
+ <small id="nota">Simulación 3D · Ubicaciones orientativas</small>
+ <div id="loader"><img src="icono.svg" alt="" width="72" height="72"><p>Cargando La Castellana…</p><div></div></div>
+ <div id="notice" role="status"></div>
+</main>
+<dialog id="guide"><div class="cab"><h2>Cómo recorrer</h2><button id="salir" aria-label="Cerrar"><i data-icon="x"></i></button></div>
+<div class="item"><i data-icon="search"></i><p><b>Encontrar un lote</b>Elige etapa, manzana y lote. En la etapa 1 están las manzanas A y B. En la etapa 2, las C y D.</p></div>
+<div class="item"><i data-icon="map"></i><p><b>Vista aérea</b>Arrastra para desplazarte, usa la rueda o dos dedos para acercar y toca una etapa o un lote. Usa los botones de giro para cambiar de ángulo.</p></div>
+<div class="item"><i data-icon="walk"></i><p><b>A pie</b>Arrastra para mirar a tu alrededor. Mantén pulsados los controles de movimiento o utiliza W, A, S y D. Las flechas izquierda y derecha giran la vista. Toca el minimapa para ir a otro punto.</p></div>
+<div class="item"><i data-icon="home"></i><p><b>Volver al inicio</b>Toca la casa para recuperar la vista completa de ambas etapas. El sol y la luna alternan el día y la noche.</p></div>
+<p class="caution">Modelo ilustrativo del proyecto. El contorno o marcador orienta sobre la ubicación. La iluminación es conceptual. Si tu lote no aparece, confirma la referencia con Cravo Sur Energía.</p>
+<button id="listo" class="primary">Entendido</button></dialog>
+<script src="escena.js" defer></script><script src="visor.js" defer></script>
+</body></html>

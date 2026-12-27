@@ -17,7 +17,9 @@ const OwnerArea = dynamic(() => import('./OwnerArea'), {
   ssr: false,
 })
 const publicSection = () =>
-  ['#inicio', '#la-castellana', '#nosotros', '#ubicacion', '#recursos'].includes(location.hash)
+  ['#inicio', '#recorrido-3d', '#la-castellana', '#nosotros', '#ubicacion', '#recursos'].includes(
+    location.hash,
+  )
 
 export default function Portal() {
   const [auth, setAuth] = useState<AuthMode | null>(null)
